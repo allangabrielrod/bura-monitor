@@ -68,6 +68,13 @@ static void sendConfig() {
     j += ",\"cur\":" + String(settings.currency);
     j += ",\"iv\":" + String(settings.interval);
     j += ",\"theme\":" + String(settings.theme);
+    j += ",\"nt\":" + String(topicMask(settings.topics));
+    j += ",\"topics\":[";
+    for (int i = 0; i < TOPIC_COUNT; i++) {
+        if (i) j += ',';
+        j += quoted(topicName(i, settings.lang));
+    }
+    j += "]";
     j += ",\"all\":[";
     for (int i = 0; i < STOCK_COUNT; i++) {
         if (i) j += ',';
@@ -140,6 +147,8 @@ static void save() {
     settings.currency = bounded("cur", settings.currency, 2);
     settings.interval = bounded("iv", settings.interval, 3);
     settings.theme = bounded("theme", settings.theme, THEME_COUNT - 1);
+    const long picked = bounded("nt", settings.topics, (1 << TOPIC_COUNT) - 1);
+    if (picked) settings.topics = picked;
     server.send(204);
 
     if (apOpen) {

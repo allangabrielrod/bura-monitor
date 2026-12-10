@@ -10,6 +10,7 @@ struct Settings {
     uint8_t brightness = 70; // percent, 10..100
     bool portrait = false;
     bool configured = false;
+    uint8_t topics = 1; // news categories, bit i = Topic i; 0 (older saves) means finance
     uint16_t stocks = 0x007F; // bit i = STOCKS[i] is followed
     char city[40] = "São Paulo";
     char ssid[33] = "";
@@ -29,6 +30,9 @@ struct SysInfo {
     int cpuPct;
     uint32_t uptimeS;
 };
+
+// Saved as a blob: a size change would discard what users have stored.
+static_assert(sizeof(Settings) == 148, "bump the storage key in main.cpp");
 
 extern Settings settings;
 

@@ -10,6 +10,9 @@ constexpr int FORECAST_COUNT = 5;
 constexpr int SPARK_POINTS = 24;
 constexpr int HISTORY_POINTS = 80;
 
+// News categories.
+enum Topic { TOPIC_FINANCE, TOPIC_POLITICS, TOPIC_TECH, TOPIC_SPORTS, TOPIC_FUN, TOPIC_COUNT };
+
 // Stocks with a fixed role, by position in STOCKS.
 constexpr int STOCK_USD = 6, STOCK_BTC = 7;
 
@@ -37,6 +40,7 @@ struct News {
     char summary[360];
     char url[160]; // may be empty
     time_t when;
+    uint8_t topic;
 };
 
 struct Forecast {
@@ -63,6 +67,13 @@ extern int newsCount;
 extern Weather WEATHER;
 extern Rates RATES;
 extern History HISTORY;
+
+// The selected categories as a mask; never empty.
+inline int topicMask(int saved) {
+    const int mask = saved & ((1 << TOPIC_COUNT) - 1);
+    return mask ? mask : 1 << TOPIC_FINANCE;
+}
+const char *topicName(int topic, int lang);
 
 // Text and icon for a WMO weather code. lang: 0 pt, 1 en, 2 es.
 const char *weatherText(int code, int lang);

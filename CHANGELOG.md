@@ -17,3 +17,4 @@ Notable changes to Bura Monitor. The format follows [Keep a Changelog](https://k
 - README with an animated logo and install instructions, plus `SPEC.md` and `CLAUDE.md`.
 - Animated owl in the top bar.
 - Live quotes, charts and exchange rates from Yahoo Finance, weather from Open-Meteo and news from RSS feeds, replacing the sample data.
+- News categories, chosen on the phone page.

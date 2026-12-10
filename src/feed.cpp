@@ -246,6 +246,10 @@ time_t parseDate(const char *text) {
         if (!at || strlen(month) != 3) return 0;
         mo = (int)(at - strstr("JanFebMarAprMayJunJulAugSepOctNovDec", "Jan")) / 3 + 1;
         zone = (z[0] == '+' || z[0] == '-') ? atoi(z) : 0; // GMT, UTC
+        static const struct { const char *name; int zone; } US[] = {
+            {"EST", -500}, {"EDT", -400}, {"CST", -600}, {"CDT", -500}, {"PST", -800}, {"PDT", -700}};
+        for (const auto &u : US)
+            if (!strcmp(z, u.name)) zone = u.zone;
     }
     if (mo < 1 || mo > 12 || y < 2000 || y > 2100) return 0;
     const int offset = (zone / 100) * 3600 + (zone % 100) * 60;
@@ -309,22 +313,41 @@ void addNews(News *list, int &count, const News &story) {
     list[at] = story;
 }
 
+void interleave(News *list, const News *stories, int count, int slot, int topics) {
+    for (int i = 0; i < count && i * topics + slot < NEWS_COUNT; i++) list[i * topics + slot] = stories[i];
+}
+
+int compact(News *list) {
+    int n = 0;
+    for (int i = 0; i < NEWS_COUNT; i++)
+        if (list[i].title[0]) {
+            if (i != n) list[n] = list[i];
+            n++;
+        }
+    return n;
+}
+
 bool ItemReader::feed(char c) {
     static const char OPEN[] = "<item", CLOSE[] = "</item>";
     const char *const mark = inside ? CLOSE : OPEN;
     const size_t full = inside ? sizeof CLOSE - 1 : sizeof OPEN - 1;
-    if (inside && length < SIZE) buffer[length++] = c;
+    if (inside) {
+        if (length < HEAD) buffer[length++] = c;
+        else tail[dropped++ % TAIL] = c;
+    }
     if (matched == sizeof OPEN - 1 && !inside) {
         // "<item>" or "<item ...>", not "<items>".
         matched = 0;
         if (c == '>' || c == ' ' || c == '\n') {
             inside = true;
-            length = 0;
+            length = dropped = 0;
             return false;
         }
     }
     matched = c == mark[matched] ? matched + 1 : c == mark[0] ? 1 : 0;
     if (!inside || matched < full) return false;
+    const size_t kept = dropped < TAIL ? dropped : TAIL;
+    for (size_t i = dropped - kept; i < dropped; i++) buffer[length++] = tail[i % TAIL];
     buffer[length] = 0;
     inside = false;
     matched = 0;

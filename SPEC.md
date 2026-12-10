@@ -13,7 +13,7 @@ A desk display for stocks, news and weather, set up from a phone and used by tou
 1. Calibrate touch by tapping the four corners.
 2. Choose a language: English (default), Português or Español.
 3. The device opens the network `Bura-XXXX`, with a new password each time, and shows a QR code to join it.
-4. A captive portal (`192.168.4.1`) asks, in order, for home Wi-Fi, stocks, city, and preferences (currency, refresh interval, theme).
+4. A captive portal (`192.168.4.1`) asks, in order, for home Wi-Fi, stocks, city, and preferences (currency, refresh interval, theme, news categories).
 5. The device connects within 20 seconds, or shows an error with *Try Again* and *Show Code*.
 6. A summary screen leads to the dashboard. The setup network closes about 8 seconds after connecting.
 
@@ -59,11 +59,10 @@ All over HTTPS with certificate checks, without accounts or keys.
 |---|---|---|
 | Quotes, charts, USD and EUR rates | Yahoo Finance (unofficial) | At the chosen interval; charts when opened |
 | Weather and the city's position | Open-Meteo | Every 30 min |
-| News in Portuguese | InfoMoney, Money Times, Exame | Every 15 min |
-| News in English | BBC Business, CNBC, MarketWatch | Every 15 min |
-| News in Spanish | Cinco Días, El País Economía, BBC Mundo | Every 15 min |
+| News | RSS feeds for each category and language, listed in `src/net/fetch.cpp` | Every 15 min |
 
-- News is the seven newest stories, at most four from each source.
+- News categories: Finance (default), Politics, Technology, Sports and Entertainment, chosen on the phone page.
+- News is seven stories: the categories take turns, newest first, with at most four from each source.
 - Changing the language or city refetches at once. A failed request is retried after a minute.
 - Values not yet received show as a dash, and screens say they are loading.
 

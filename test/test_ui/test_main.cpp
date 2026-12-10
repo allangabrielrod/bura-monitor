@@ -200,6 +200,38 @@ static void test_feed_items_are_split_and_sorted() {
     TEST_ASSERT_EQUAL_STRING("https://a.example/x", list[1].url);
 }
 
+static void test_long_items_keep_their_end() {
+    static ItemReader reader;
+    static News story;
+    reader.reset();
+    auto send = [](const char *text) {
+        bool done = false;
+        for (; *text; text++) done = reader.feed(*text) || done;
+        return done;
+    };
+    send("<item><title>Long</title><description>");
+    for (int i = 0; i < 2000; i++) send("words ");
+    TEST_ASSERT_TRUE(send("</description><pubDate>Thu, 10 Dec 2026 11:00:00 EST</pubDate></item>"));
+    TEST_ASSERT_TRUE(parseItem(reader.item(), "Test", story));
+    TEST_ASSERT_EQUAL_INT64(parseDate("Thu, 10 Dec 2026 16:00:00 GMT"), story.when);
+}
+
+static void test_categories_take_turns() {
+    static News list[NEWS_COUNT], sports[NEWS_COUNT], politics[NEWS_COUNT];
+    for (News &n : sports) snprintf(n.title, sizeof n.title, "sport");
+    snprintf(politics[0].title, sizeof politics[0].title, "vote");
+    interleave(list, politics, 1, 0, 2); // only one story
+    interleave(list, sports, NEWS_COUNT, 1, 2);
+    TEST_ASSERT_EQUAL_INT(4, compact(list));
+    TEST_ASSERT_EQUAL_STRING("vote", list[0].title);
+    TEST_ASSERT_EQUAL_STRING("sport", list[1].title);
+}
+
+static void test_some_category_is_always_selected() {
+    TEST_ASSERT_EQUAL_INT(1 << TOPIC_FINANCE, topicMask(0));
+    TEST_ASSERT_EQUAL_INT(0b10010, topicMask(0xF2));
+}
+
 // ---- screens ----
 
 // Builds every screen in both orientations. The limit is the device's LVGL
@@ -276,6 +308,9 @@ int main() {
     RUN_TEST(test_feed_text_becomes_plain);
     RUN_TEST(test_dates_in_both_formats);
     RUN_TEST(test_feed_items_are_split_and_sorted);
+    RUN_TEST(test_long_items_keep_their_end);
+    RUN_TEST(test_categories_take_turns);
+    RUN_TEST(test_some_category_is_always_selected);
     RUN_TEST(test_every_screen_fits_the_device_heap);
     RUN_TEST(test_changing_screens_does_not_leak);
     RUN_TEST(test_top_bar_tabs_navigate);

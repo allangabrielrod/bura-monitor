@@ -312,7 +312,7 @@ static void newsDetail(lv_obj_t *body) {
     iconButton(head, ICON_ARROW_LEFT, 28, goEvent, SCR_NEWS);
     grow(box(head, LV_FLEX_FLOW_ROW));
     iconButton(head, ICON_CHEVRON_LEFT, 28, stepNews, -1);
-    char text[48];
+    char text[64];
     snprintf(text, sizeof text, "%d/%d", newsCount ? ui.news + 1 : 0, newsCount);
     label(head, text, &font_700_10, T.t3);
     iconButton(head, ICON_CHEVRON_RIGHT, 28, stepNews, 1);
@@ -323,7 +323,7 @@ static void newsDetail(lv_obj_t *body) {
     surface(band, T.acc, T.acc);
     lv_obj_set_style_pad_hor(band, 8, 0);
     lv_obj_set_style_pad_ver(band, 6, 0);
-    snprintf(text, sizeof text, "%s · %s", n.time, n.source);
+    snprintf(text, sizeof text, "%s · %s · %s", n.time, n.source, topicName(n.topic, settings.lang));
     label(band, text, &font_700_10, T.onacc);
     clampLabel(band, n.title, &font_800_14, T.onacc, 3);
 
