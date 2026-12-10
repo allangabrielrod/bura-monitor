@@ -70,7 +70,7 @@ static void topBar(lv_obj_t *root) {
     lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_pad_left(bar, 8, 0);
 
-    owl(bar, 1, false);
+    owl(bar, 1, true);
     // The dashboard already shows a large clock.
     if (ui.screen != SCR_DASHBOARD) {
         char now[8];

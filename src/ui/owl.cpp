@@ -18,7 +18,6 @@ constexpr int W = 18, H = 21; // one pixel of margin for the outline
 
 struct OwlState {
     int scale;
-    uint16_t tick;
     lv_timer_t *timer;
 };
 
@@ -75,9 +74,11 @@ static void owlEvent(lv_event_t *e) {
 
     int eyes = 0, offset = 12;
     if (s->timer) {
-        const int ph = s->tick % 40;
+        // Timed from the clock, so rebuilding a screen does not restart the animation.
+        const uint32_t tick = lv_tick_get() / 150;
+        const int ph = tick % 40;
         eyes = (ph < 2 || ph == 22) ? 1 : (ph >= 10 && ph < 18) ? 2 : 0;
-        offset = (12 + s->tick) % 16;
+        offset = (12 + tick) % 16;
     }
     char g[H][W];
     render(g, eyes, offset);
@@ -104,17 +105,9 @@ lv_obj_t *owl(lv_obj_t *parent, int scale, bool animated) {
     lv_obj_t *o = box(parent, LV_FLEX_FLOW_ROW);
     lv_obj_set_size(o, W * scale, H * scale);
     OwlState *s = (OwlState *)lv_malloc(sizeof(OwlState));
-    *s = {scale, 0, nullptr};
+    *s = {scale, nullptr};
     if (animated)
-        s->timer = lv_timer_create(
-            [](lv_timer_t *t) {
-                lv_obj_t *obj = (lv_obj_t *)lv_timer_get_user_data(t);
-                OwlState *st = (OwlState *)lv_obj_get_user_data(obj);
-                st->tick = (st->tick + 1) % 640;
-                lv_obj_invalidate(obj);
-            },
-            150, o);
-    lv_obj_set_user_data(o, s);
+        s->timer = lv_timer_create([](lv_timer_t *t) { lv_obj_invalidate((lv_obj_t *)lv_timer_get_user_data(t)); }, 150, o);
     lv_obj_add_event_cb(o, owlEvent, LV_EVENT_DRAW_MAIN, s);
     lv_obj_add_event_cb(o, owlEvent, LV_EVENT_DELETE, s);
     return o;

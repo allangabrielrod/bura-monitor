@@ -108,7 +108,7 @@ static void setupBar(lv_obj_t *root, int position) {
     lv_obj_set_style_border_width(bar, 1, 0);
     lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_pad_hor(bar, 10, 0);
-    owl(bar, 1, false);
+    owl(bar, 1, true);
     label(bar, "bura", &font_800_14, T.t1);
     grow(box(bar, LV_FLEX_FLOW_ROW));
     char pos[8];

@@ -48,7 +48,7 @@ Reopening setup keeps the settings, and *Cancel* restores the previous connectio
 
 - Nine themes: Night (default), High contrast, Amber, Light, Cyan, Phosphor, Graphite & lime, Navy & coral, Paper.
 - Plus Jakarta Sans and Lucide icons.
-- The owl blinks and looks around on the boot, language and connecting screens.
+- The owl blinks, looks around and has a price spike running along its perch, in the top bar and on the boot, language and connecting screens.
 - Every screen works in landscape and portrait.
 
 ## Phone page on the home network

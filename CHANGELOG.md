@@ -15,3 +15,4 @@ Notable changes to Bura Monitor. The format follows [Keep a Changelog](https://k
 - CI that runs the tests, then builds the firmware and renders the screens.
 - MIT license and third-party notices.
 - README with an animated logo and install instructions, plus `SPEC.md` and `CLAUDE.md`.
+- Animated owl in the top bar.
