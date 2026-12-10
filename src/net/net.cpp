@@ -62,6 +62,7 @@ static void sendConfig() {
     String j = "{\"setup\":";
     j += apOpen ? "true" : "false";
     j += ",\"city\":" + quoted(settings.city);
+    j += ",\"lang\":" + String(settings.lang);
     j += ",\"stocks\":" + String(settings.stocks);
     j += ",\"cur\":" + String(settings.currency);
     j += ",\"iv\":" + String(settings.interval);
@@ -78,7 +79,7 @@ static void sendConfig() {
         snprintf(colors, sizeof colors, ",\"#%06x\",\"#%06x\",\"#%06x\",\"#%06x\",\"#%06x\"]", (unsigned)t.bg,
                  (unsigned)t.card, (unsigned)t.acc, (unsigned)t.up, (unsigned)t.down);
         if (i) j += ',';
-        j += "[" + quoted(t.name) + colors;
+        j += "[" + quoted(themeName(t)) + colors;
     }
     j += "]}";
     server.send(200, "application/json", j);

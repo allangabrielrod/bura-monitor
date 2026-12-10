@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 struct Settings {
-    uint8_t lang = 0;        // 0 pt-BR, 1 en-US, 2 es-ES
+    uint8_t lang = 1;        // 0 pt-BR, 1 en-US (default), 2 es-ES
     uint8_t currency = 0;    // 0 BRL, 1 USD, 2 EUR
     uint8_t interval = 1;    // index into {1, 5, 15, 30} minutes
     uint8_t theme = 0;       // index into THEMES

@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  PLATFORMIO_VERSION: "6.2.0"
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: pip install "platformio==$PLATFORMIO_VERSION"
+      - run: pio test --environment native
+
+  firmware:
+    name: Build firmware
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      PLATFORMIO_BUILD_CACHE_DIR: ${{ github.workspace }}/.pio-cache
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: pio-firmware-${{ runner.os }}-${{ env.PLATFORMIO_VERSION }}-${{ hashFiles('platformio.ini') }}
+      # Compiled objects, so that only what changed is rebuilt.
+      - uses: actions/cache@v6
+        with:
+          path: .pio-cache
+          key: pio-objects-${{ runner.os }}-${{ env.PLATFORMIO_VERSION }}-${{ hashFiles('platformio.ini') }}-${{ hashFiles('src/**', 'include/**') }}
+          restore-keys: pio-objects-${{ runner.os }}-${{ env.PLATFORMIO_VERSION }}-${{ hashFiles('platformio.ini') }}-
+      - run: pip install "platformio==$PLATFORMIO_VERSION"
+      - run: pio run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: .pio/build/esp32dev/firmware*.bin
+          # .pio is a hidden folder, which is skipped by default.
+          include-hidden-files: true
+
+  screens:
+    name: Render screens
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: pip install "platformio==$PLATFORMIO_VERSION"
+      # Only the libraries are needed here, not the ESP32 toolchain.
+      - run: pio pkg install --environment esp32dev --library "lvgl/lvgl@~9.2.2" --no-save
+      - run: tools/sim/run.sh "$RUNNER_TEMP/sim"
+      - run: python3 tools/sim/ppm2png.py "$RUNNER_TEMP/sim" "$RUNNER_TEMP/screens"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens

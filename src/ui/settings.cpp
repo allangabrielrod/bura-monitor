@@ -60,17 +60,19 @@ static void hub(lv_obj_t *body) {
     lv_obj_set_width(grid, lv_pct(100));
     grow(grid);
     static const char *const ICONS[6] = {ICON_SUN_MEDIUM, ICON_GLOBE, ICON_REFRESH_CW, ICON_WIFI, ICON_CPU, ICON_WRENCH};
-    static const char *const NAMES[6] = {"Tela", "Idioma e moeda", "Dados", "Conexão", "Sistema", "Avançado"};
+    const char *const NAMES[6] = {tx("Display", "Tela", "Pantalla"), tx("Language & money", "Idioma e moeda", "Idioma y moneda"),
+                                  tx("Data", "Dados", "Datos"), tx("Connection", "Conexão", "Conexión"),
+                                  tx("System", "Sistema", "Sistema"), tx("Advanced", "Avançado", "Avanzado")};
     static const Screen TARGET[6] = {SCR_SET_DISPLAY, SCR_SET_REGION, SCR_SET_DATA, SCR_SET_CONNECTION,
                                      SCR_SET_SYSTEM, SCR_SET_ADVANCED};
     char values[6][64];
     const NetInfo n = plat::net();
-    snprintf(values[0], 64, "%s", T.name);
+    snprintf(values[0], 64, "%s", themeName(T));
     snprintf(values[1], 64, "%s · %s", tr().name, currencySymbol());
-    snprintf(values[2], 64, "%s · %d ativos", INTERVALS[settings.interval], followedCount());
+    snprintf(values[2], 64, tx("%s · %d assets", "%s · %d ativos", "%s · %d activos"), INTERVALS[settings.interval], followedCount());
     snprintf(values[3], 64, "%s · %s", settings.ssid, n.ip);
     values[4][0] = 0;
-    snprintf(values[5], 64, "Reiniciar, apagar tudo");
+    snprintf(values[5], 64, "%s", tx("Restart, erase all", "Reiniciar, apagar tudo", "Reiniciar, borrar todo"));
 
     const int w = ((int)lv_display_get_horizontal_resolution(nullptr) - 16 - 6) / 2;
     const int h = ((int)lv_display_get_vertical_resolution(nullptr) - 26 - 16 - 12) / 3;
@@ -87,7 +89,7 @@ static void hub(lv_obj_t *body) {
         label(top, ICON_CHEVRON_RIGHT, &icons_12, T.t4);
         lv_obj_t *text = column(t);
         lv_obj_set_width(text, lv_pct(100));
-        label(text, NAMES[i], &font_700_12, T.t1);
+        wrapLabel(text, NAMES[i], &font_700_12, T.t1, lv_pct(100));
         lv_obj_t *v = clampLabel(text, values[i], &font_500_10, T.t4, 1);
         if (i == 4) systemSummary = v;
         onTap(t, goEvent, TARGET[i]);
@@ -100,7 +102,7 @@ static void hub(lv_obj_t *body) {
 
 static void display(lv_obj_t *body) {
     const Theme &T = theme();
-    header(body, "Tela", SCR_SETTINGS);
+    header(body, tx("Display", "Tela", "Pantalla"), SCR_SETTINGS);
     lv_obj_t *l = list(body);
 
     lv_obj_t *bri = item(l);
@@ -134,13 +136,13 @@ static void display(lv_obj_t *body) {
 
     lv_obj_t *th = item(l);
     itemName(th, tr().theme);
-    lv_obj_t *b = choice(th, T.name, [](lv_event_t *) { uiShow(SCR_THEMES); });
+    lv_obj_t *b = choice(th, themeName(T), [](lv_event_t *) { uiShow(SCR_THEMES); });
     lv_obj_t *swatch = dot(b, 8, 8, T.acc);
     lv_obj_move_to_index(swatch, 0);
 }
 
 static void region(lv_obj_t *body) {
-    header(body, "Idioma e moeda", SCR_SETTINGS);
+    header(body, tx("Language & currency", "Idioma e moeda", "Idioma y moneda"), SCR_SETTINGS);
     lv_obj_t *l = list(body);
     lv_obj_t *lang = item(l);
     itemName(lang, tr().lang);
@@ -158,7 +160,7 @@ static void region(lv_obj_t *body) {
 
 static void data(lv_obj_t *body) {
     const Theme &T = theme();
-    header(body, "Dados", SCR_SETTINGS);
+    header(body, tx("Data", "Dados", "Datos"), SCR_SETTINGS);
     lv_obj_t *l = list(body);
     lv_obj_t *upd = item(l);
     itemName(upd, tr().upd);
@@ -167,25 +169,25 @@ static void data(lv_obj_t *body) {
         changed();
     });
     lv_obj_t *st = item(l);
-    itemName(st, "Ações");
+    itemName(st, tx("Stocks", "Ações", "Acciones"));
     char text[24];
-    snprintf(text, sizeof text, "%d ativos", followedCount());
+    snprintf(text, sizeof text, tx("%d assets", "%d ativos", "%d activos"), followedCount());
     label(st, text, &font_700_12, T.t3);
     lv_obj_t *city = item(l);
-    itemName(city, "Cidade");
+    itemName(city, tx("City", "Cidade", "Ciudad"));
     label(city, settings.city, &font_700_12, T.t3);
 
     lv_obj_t *link = row(body, 4);
     lv_obj_set_height(link, 28);
     label(link, ICON_SMARTPHONE, &icons_12, T.acc);
-    label(link, "Editar ações e cidade no celular", &font_700_12, T.acc);
+    label(link, tx("Edit stocks and city on phone", "Editar ações e cidade no celular", "Editar acciones y ciudad"), &font_700_12, T.acc);
     onTap(link, goEvent, SCR_SET_CONNECTION);
 }
 
 static void connection(lv_obj_t *body) {
     const Theme &T = theme();
     const NetInfo n = plat::net();
-    header(body, "Conexão", SCR_SETTINGS);
+    header(body, tx("Connection", "Conexão", "Conexión"), SCR_SETTINGS);
 
     lv_obj_t *phone = row(body, 8);
     lv_obj_set_width(phone, lv_pct(100));
@@ -197,21 +199,23 @@ static void connection(lv_obj_t *body) {
     qrCode(phone, url, 48);
     lv_obj_t *text = column(phone, 1);
     grow(text);
-    wrapLabel(text, "Para editar ações e cidade, abra no celular (mesma rede):", &font_500_10, T.t3, lv_pct(100));
+    wrapLabel(text, tx("To edit stocks and city, open on your phone (same network):", "Para editar ações e cidade, abra no celular (mesma rede):", "Para editar acciones y ciudad, abre en el móvil (misma red):"), &font_500_10, T.t3, lv_pct(100));
     label(text, n.ip, &font_800_14, T.acc);
 
     lv_obj_t *wifi = item(body);
     label(wifi, ICON_WIFI, &icons_14, T.up);
     itemName(wifi, settings.ssid);
-    label(wifi, n.rssi > -60 ? "sinal bom" : n.rssi > -75 ? "sinal médio" : "sinal fraco", &font_700_12, T.t3);
+    label(wifi, n.rssi > -60   ? tx("good signal", "sinal bom", "buena señal")
+                : n.rssi > -75 ? tx("fair signal", "sinal médio", "señal media")
+                               : tx("weak signal", "sinal fraco", "señal débil"), &font_700_12, T.t3);
 
     lv_obj_t *reopen = item(body);
     lv_obj_set_height(reopen, 36);
     label(reopen, ICON_ROTATE_CCW, &icons_14, T.acc);
     lv_obj_t *t = column(reopen);
     grow(t);
-    label(t, "Reabrir configuração", &font_700_12, T.t1);
-    clampLabel(t, "Trocar Wi-Fi sem apagar seus ajustes", &font_500_10, T.t4, 1);
+    label(t, tx("Reopen setup", "Reabrir configuração", "Reabrir configuración"), &font_700_12, T.t1);
+    clampLabel(t, tx("Change Wi-Fi, keep your settings", "Trocar Wi-Fi sem apagar seus ajustes", "Cambiar Wi-Fi sin borrar tus ajustes"), &font_500_10, T.t4, 1);
     label(reopen, ICON_CHEVRON_RIGHT, &icons_12, T.t4);
     onTap(reopen, [](lv_event_t *) {
         ui.reconf = true;
@@ -261,16 +265,17 @@ static void systemSecond() {
 
 static void systemInfo(lv_obj_t *body) {
     const Theme &T = theme();
-    header(body, "Sistema", SCR_SETTINGS);
+    header(body, tx("System", "Sistema", "Sistema"), SCR_SETTINGS);
     lv_obj_t *cards = box(body, LV_FLEX_FLOW_ROW_WRAP, 6);
     lv_obj_set_width(cards, lv_pct(100));
     const int width = (int)lv_display_get_horizontal_resolution(nullptr) - 16;
     const int w = portrait() ? (width - 6) / 2 : (width - 12) / 3;
     static const char *const ICONS[3] = {ICON_THERMOMETER, ICON_MEMORY_STICK, ICON_CPU};
-    static const char *const NAMES[3] = {"Temperatura", "Memória", "Processador"};
+    const char *const NAMES[3] = {tx("Temp.", "Temperatura", "Temperatura"), tx("Memory", "Memória", "Memoria"),
+                                  tx("Processor", "Processador", "Procesador")};
     char sub[3][32];
-    snprintf(sub[0], 32, "limite 85 °C");
-    snprintf(sub[1], 32, "de %d KB", plat::sys().memTotalKb);
+    snprintf(sub[0], 32, "%s", tx("limit 85 °C", "limite 85 °C", "límite 85 °C"));
+    snprintf(sub[1], 32, tx("of %d KB", "de %d KB", "de %d KB"), plat::sys().memTotalKb);
     snprintf(sub[2], 32, "240 MHz");
     for (int m = 0; m < 3; m++) {
         lv_obj_t *c = card(cards);
@@ -296,7 +301,7 @@ static void systemInfo(lv_obj_t *body) {
         label(r, key, &font_500_10, T.t4);
         return label(r, value, &font_700_10, T.t2);
     };
-    uptime = pair("Ligado há", "");
+    uptime = pair(tx("Up for", "Ligado há", "Encendido"), "");
     signalLabel = pair("Wi-Fi", "");
     pair("Firmware", "1.0.0");
     samples = 0;
@@ -306,12 +311,12 @@ static void systemInfo(lv_obj_t *body) {
 
 static void advanced(lv_obj_t *body) {
     const Theme &T = theme();
-    header(body, "Avançado", SCR_SETTINGS);
+    header(body, tx("Advanced", "Avançado", "Avanzado"), SCR_SETTINGS);
     if (!ui.confirmReset) {
         lv_obj_t *l = list(body);
         lv_obj_t *restart = item(l);
         label(restart, ICON_POWER, &icons_14, T.acc);
-        itemName(restart, "Reiniciar o bura");
+        itemName(restart, tx("Restart bura", "Reiniciar o bura", "Reiniciar bura"));
         onTap(restart, [](lv_event_t *) { plat::restart(); });
 
         lv_obj_t *wipe = item(l);
@@ -320,8 +325,8 @@ static void advanced(lv_obj_t *body) {
         label(wipe, ICON_TRASH_2, &icons_14, T.down);
         lv_obj_t *t = column(wipe);
         grow(t);
-        label(t, "Apagar tudo e recomeçar", &font_700_12, T.down);
-        label(t, "Volta ao primeiro uso", &font_500_10, T.t4);
+        label(t, tx("Erase all and start over", "Apagar tudo e recomeçar", "Borrar todo y empezar"), &font_700_12, T.down);
+        label(t, tx("Back to first-time setup", "Volta ao primeiro uso", "Vuelve al primer uso"), &font_500_10, T.t4);
         onTap(wipe, [](lv_event_t *) {
             ui.confirmReset = true;
             uiShow(SCR_SET_ADVANCED);
@@ -338,23 +343,26 @@ static void advanced(lv_obj_t *body) {
     lv_obj_set_style_radius(dialog, 12, 0);
     lv_obj_set_style_pad_all(dialog, 10, 0);
     lv_obj_set_style_pad_row(dialog, 6, 0);
-    label(dialog, "Apagar tudo?", &font_800_14, T.t1);
-    wrapLabel(dialog, "Wi-Fi, ações, cidade e preferências serão apagados. O bura volta ao primeiro uso.",
+    label(dialog, tx("Erase everything?", "Apagar tudo?", "¿Borrar todo?"), &font_800_14, T.t1);
+    wrapLabel(dialog,
+              tx("Wi-Fi, stocks, city and preferences will be erased. bura goes back to first-time setup.",
+                 "Wi-Fi, ações, cidade e preferências serão apagados. O bura volta ao primeiro uso.",
+                 "Se borrarán Wi-Fi, acciones, ciudad y preferencias. bura vuelve al primer uso."),
               &font_500_12, T.t3, lv_pct(100));
     lv_obj_t *r = row(dialog, 6);
     lv_obj_set_width(r, lv_pct(100));
-    lv_obj_t *yes = button(r, "Sim, Apagar", true, 32, [](lv_event_t *) { plat::factoryReset(); });
+    lv_obj_t *yes = button(r, tx("Yes, Erase", "Sim, Apagar", "Sí, Borrar"), true, 32, [](lv_event_t *) { plat::factoryReset(); });
     surface(yes, T.down, T.down);
     lv_obj_set_style_text_color(lv_obj_get_child(yes, 0), lv_color_white(), 0);
     grow(yes);
-    grow(button(r, "Cancelar", false, 32, [](lv_event_t *) {
+    grow(button(r, tx("Cancel", "Cancelar", "Cancelar"), false, 32, [](lv_event_t *) {
         ui.confirmReset = false;
         uiShow(SCR_SET_ADVANCED);
     }));
 }
 
 static void themes(lv_obj_t *body) {
-    header(body, "Tema", SCR_SET_DISPLAY);
+    header(body, tr().theme, SCR_SET_DISPLAY);
     lv_obj_t *grid = box(body, LV_FLEX_FLOW_ROW_WRAP, 6);
     lv_obj_set_width(grid, lv_pct(100));
     grow(grid);
@@ -373,7 +381,7 @@ static void themes(lv_obj_t *body) {
         lv_obj_set_flex_align(t, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
         lv_obj_t *name = row(t, 4);
         lv_obj_set_width(name, lv_pct(100));
-        grow(clampLabel(name, T.name, &font_700_10, T.t1, 1));
+        grow(clampLabel(name, themeName(T), &font_700_10, T.t1, 1));
         if (on) label(name, ICON_CHECK, &icons_10, T.t1);
         lv_obj_t *swatch = row(t, 3);
         lv_obj_set_width(swatch, lv_pct(100));

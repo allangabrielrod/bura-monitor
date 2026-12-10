@@ -24,7 +24,7 @@ LV_FONT_DECLARE(icons_22)
 LV_FONT_DECLARE(icons_32)
 
 struct Theme {
-    const char *name;
+    const char *names[3]; // indexed like Settings::lang
     uint32_t bg, bar, card, line, line2, sel, sl, t1, t2, t3, t4, acc, onacc, up, down, info;
     bool light;
 };
@@ -40,6 +40,11 @@ extern const Lang LANGS[3];
 
 inline const Theme &theme() { return THEMES[settings.theme % THEME_COUNT]; }
 inline const Lang &tr() { return LANGS[settings.lang % 3]; }
+// Picks the string for the current language.
+inline const char *tx(const char *en, const char *pt, const char *es) {
+    return settings.lang % 3 == 0 ? pt : settings.lang % 3 == 2 ? es : en;
+}
+inline const char *themeName(const Theme &t) { return t.names[settings.lang % 3]; }
 inline lv_color_t col(uint32_t hex) { return lv_color_hex(hex); }
 bool portrait();
 

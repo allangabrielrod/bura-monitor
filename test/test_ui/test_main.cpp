@@ -1,0 +1,190 @@
+// Host tests for the UI: formatting rules, stock selection, and every screen
+// built headless with fake platform data.  Run with: pio test -e native
+#include <lvgl.h>
+#include <string.h>
+#include <unity.h>
+#include "app.h"
+#include "data.h"
+#include "ui/screens.h"
+
+Settings settings;
+
+static int saves = 0;
+
+namespace plat {
+void save() { saves++; }
+void applyBrightness() {}
+void applyRotation() {}
+void restart() {}
+void factoryReset() {}
+void startSetup() {}
+void cancelSetup() {}
+void retryConnect() {}
+NetInfo net() { return {"Bura-4F2A", "coruja42", "192.168.0.42", -58}; }
+SysInfo sys() { return {47, 178, 320, 18, 90000}; }
+} // namespace plat
+
+static uint32_t ticks = 0;
+static lv_display_t *display;
+
+static void run(int ms) {
+    for (int i = 0; i < ms; i += 10) {
+        ticks += 10;
+        lv_timer_handler();
+    }
+}
+
+static void show(Screen s) {
+    uiShow(s);
+    run(50);
+    lv_refr_now(display);
+}
+
+static size_t heapUsed() {
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    return m.total_size - m.free_size;
+}
+
+void setUp() {
+    settings = Settings();
+    saves = 0;
+    lv_display_set_resolution(display, 320, 240);
+}
+
+void tearDown() {}
+
+// ---- formatting ----
+
+static void assertNumber(int lang, float value, int decimals, const char *expected) {
+    settings.lang = lang;
+    char out[24];
+    formatNumber(out, sizeof out, value, decimals);
+    TEST_ASSERT_EQUAL_STRING(expected, out);
+}
+
+static void test_numbers_follow_the_language() {
+    assertNumber(0, 128455, 0, "128.455");
+    assertNumber(1, 128455, 0, "128,455");
+    assertNumber(0, 1234.5f, 2, "1.234,50");
+    assertNumber(2, 1234, 0, "1234"); // Spanish groups from five digits on
+    assertNumber(2, 12345, 0, "12.345");
+    assertNumber(0, -0.87f, 2, "-0,87");
+}
+
+static void test_percent_is_signed() {
+    char out[24];
+    settings.lang = 0;
+    formatPercent(out, sizeof out, 1.24f);
+    TEST_ASSERT_EQUAL_STRING("+1,24%", out);
+    formatPercent(out, sizeof out, -0.87f);
+    TEST_ASSERT_EQUAL_STRING("\xE2\x88\x92" "0,87%", out);
+}
+
+static void test_number_does_not_overflow_its_buffer() {
+    char out[6] = {};
+    formatNumber(out, 4, 128455, 0);
+    TEST_ASSERT_EQUAL_STRING("128", out);
+    TEST_ASSERT_EQUAL_CHAR(0, out[4]);
+}
+
+static void test_english_is_the_default_language() {
+    TEST_ASSERT_EQUAL_STRING("English", tr().name);
+    TEST_ASSERT_EQUAL_STRING("Night", themeName(theme()));
+    show(SCR_SETUP_LANG);
+    lv_obj_t *list = lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), 0), -1);
+    TEST_ASSERT_EQUAL_STRING("English", lv_label_get_text(lv_obj_get_child(lv_obj_get_child(list, 0), 0)));
+}
+
+// ---- stocks ----
+
+static void test_followed_stocks_come_from_the_mask() {
+    settings.stocks = (1 << 1) | (1 << 4) | (1 << 9);
+    TEST_ASSERT_EQUAL_INT(3, followedCount());
+    TEST_ASSERT_EQUAL_INT(1, followed(0));
+    TEST_ASSERT_EQUAL_INT(4, followed(1));
+    TEST_ASSERT_EQUAL_INT(9, followed(2));
+}
+
+static void test_currency_converts_money_but_not_index_points() {
+    settings.currency = 1;
+    TEST_ASSERT_EQUAL_STRING("US$", currencySymbol());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, STOCKS[0].price / 5.42f, inCurrency(0));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, STOCKS[3].price, inCurrency(3)); // IBOV
+}
+
+// ---- screens ----
+
+// Builds every screen in both orientations. The limit is the device's LVGL
+// heap; a 64-bit host needs more than the ESP32, so passing here is on the
+// safe side.
+static void test_every_screen_fits_the_device_heap() {
+    for (int run_ = 0; run_ < 6; run_++) {
+        const int portrait = run_ % 2;
+        settings.lang = run_ / 2;
+        lv_display_set_resolution(display, portrait ? 240 : 320, portrait ? 320 : 240);
+        for (int s = 0; s < SCR_COUNT; s++) {
+            show((Screen)s);
+            TEST_ASSERT_EQUAL_INT(s, uiScreen());
+            TEST_ASSERT_GREATER_THAN(0, lv_obj_get_child_count(lv_screen_active()));
+            TEST_ASSERT_LESS_THAN(48 * 1024, heapUsed());
+        }
+    }
+}
+
+static void test_changing_screens_does_not_leak() {
+    auto cycle = [] {
+        for (int s = 0; s < SCR_COUNT; s++) show((Screen)s);
+        show(SCR_DASHBOARD);
+    };
+    cycle();
+    const size_t before = heapUsed();
+    for (int i = 0; i < 5; i++) cycle();
+    // Allow for allocator fragmentation, far less than one screen.
+    TEST_ASSERT_LESS_THAN(before + 1024, heapUsed());
+}
+
+static void test_top_bar_tabs_navigate() {
+    static const Screen TARGET[5] = {SCR_DASHBOARD, SCR_STOCKS, SCR_NEWS, SCR_WEATHER, SCR_SETTINGS};
+    show(SCR_DASHBOARD);
+    for (int i = 4; i >= 0; i--) {
+        lv_obj_t *bar = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), 0);
+        lv_obj_t *tabs = lv_obj_get_child(bar, -1);
+        lv_obj_send_event(lv_obj_get_child(tabs, i), LV_EVENT_CLICKED, nullptr);
+        run(50);
+        TEST_ASSERT_EQUAL_INT(TARGET[i], uiScreen());
+    }
+}
+
+static void test_losing_the_network_shows_the_offline_screen() {
+    show(SCR_STOCKS);
+    uiSetOnline(false);
+    run(50);
+    TEST_ASSERT_EQUAL_INT(SCR_OFFLINE, uiScreen());
+    uiSetOnline(true);
+    run(50);
+    TEST_ASSERT_EQUAL_INT(SCR_DASHBOARD, uiScreen());
+}
+
+int main() {
+    lv_init();
+    lv_tick_set_cb([]() -> uint32_t { return ticks; });
+    display = lv_display_create(320, 240);
+    static uint8_t buffer[320 * 24 * 2];
+    lv_display_set_buffers(display, buffer, nullptr, sizeof buffer, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, [](lv_display_t *d, const lv_area_t *, uint8_t *) { lv_display_flush_ready(d); });
+    uiBegin();
+
+    UNITY_BEGIN();
+    RUN_TEST(test_numbers_follow_the_language);
+    RUN_TEST(test_percent_is_signed);
+    RUN_TEST(test_number_does_not_overflow_its_buffer);
+    RUN_TEST(test_english_is_the_default_language);
+    RUN_TEST(test_followed_stocks_come_from_the_mask);
+    RUN_TEST(test_currency_converts_money_but_not_index_points);
+    RUN_TEST(test_every_screen_fits_the_device_heap);
+    RUN_TEST(test_changing_screens_does_not_leak);
+    RUN_TEST(test_top_bar_tabs_navigate);
+    RUN_TEST(test_losing_the_network_shows_the_offline_screen);
+    return UNITY_END();
+}

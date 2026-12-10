@@ -1,6 +1,7 @@
 // Renders every screen on the host to PPM files, with fake platform data.
 #include <lvgl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../../src/app.h"
 #include "../../src/ui/ui.h"
@@ -55,6 +56,7 @@ static void shoot(lv_display_t *d, const char *dir, const char *name) {
 
 int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : ".";
+    if (argc > 2) settings.lang = atoi(argv[2]); // 0 pt, 1 en (default), 2 es
     lv_init();
     lv_tick_set_cb([]() -> uint32_t { return ticks; });
     lv_display_t *d = lv_display_create(320, 240);
