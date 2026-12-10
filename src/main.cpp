@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <lvgl.h>
 #include "app.h"
+#include "data.h"
 #include "hw/display.h"
 #include "net/net.h"
 #include "ui/ui.h"
@@ -19,11 +20,26 @@ static int cpuPct = 0;
 // Stored as one blob; bump the key if the layout of Settings changes.
 static const char *const KEY = "settings1";
 static const char *const PLACE_KEY = "place1";
+static const char *const ASSETS_KEY = "assets1";
+
+static void loadAssets() {
+    Asset list[WATCH_MAX] = {};
+    const size_t size = prefs.getBytesLength(ASSETS_KEY);
+    if (size && size <= sizeof list && size % sizeof *list == 0) {
+        prefs.getBytes(ASSETS_KEY, list, size);
+        if (setAssets(list, size / sizeof *list)) return;
+    }
+    int n = 0; // nothing saved yet, or saved by a version with a fixed list
+    for (int i = 0; i < 10 && n < WATCH_MAX; i++)
+        if ((settings.stocks >> i) & 1) list[n++] = POPULAR[i];
+    if (!setAssets(list, n)) setAssets(POPULAR, 7);
+}
 
 static void loadSettings() {
     prefs.begin("bura");
     if (prefs.getBytesLength(KEY) == sizeof settings) prefs.getBytes(KEY, &settings, sizeof settings);
     if (prefs.getBytesLength(PLACE_KEY) == sizeof place) prefs.getBytes(PLACE_KEY, &place, sizeof place);
+    loadAssets();
 }
 
 // Raw touch ranges and axis directions differ between boards, so the first boot
@@ -71,6 +87,9 @@ namespace plat {
 void save() {
     prefs.putBytes(KEY, &settings, sizeof settings);
     prefs.putBytes(PLACE_KEY, &place, sizeof place);
+    Asset list[WATCH_MAX];
+    const int n = getAssets(list);
+    prefs.putBytes(ASSETS_KEY, list, n * sizeof *list);
 }
 
 void applyBrightness() { tft.setBrightness(settings.brightness * 255 / 100); }

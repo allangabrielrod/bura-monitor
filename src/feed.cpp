@@ -8,7 +8,7 @@
 
 void quoteFilter(JsonDocument &filter) {
     JsonObject result = filter["chart"]["result"][0].to<JsonObject>();
-    for (const char *key : {"regularMarketPrice", "chartPreviousClose", "regularMarketDayHigh", "regularMarketDayLow"})
+    for (const char *key : {"regularMarketPrice", "chartPreviousClose", "regularMarketDayHigh", "regularMarketDayLow", "currency"})
         result["meta"][key] = true;
     result["indicators"]["quote"][0]["open"] = true;
     result["indicators"]["quote"][0]["close"] = true;
@@ -29,6 +29,7 @@ bool parseQuote(JsonVariantConst response, Quote &out) {
     out.price = meta["regularMarketPrice"] | 0.0f;
     if (!(out.price > 0)) return false;
     out.previous = meta["chartPreviousClose"] | 0.0f;
+    snprintf(out.currency, sizeof out.currency, "%s", meta["currency"] | "");
     out.high = meta["regularMarketDayHigh"] | out.price;
     out.low = meta["regularMarketDayLow"] | out.price;
 
@@ -54,6 +55,27 @@ bool parseQuote(JsonVariantConst response, Quote &out) {
         seen++;
     }
     return true;
+}
+
+int parseAssets(JsonVariantConst response, FoundAsset *out) {
+    int n = 0;
+    for (JsonVariantConst q : response["quotes"].as<JsonArrayConst>()) {
+        if (n == FOUND_COUNT) break;
+        const char *symbol = q["symbol"] | "", *type = q["quoteType"] | "";
+        FoundAsset &f = out[n];
+        // Futures and options expire: nothing to leave on a desk.
+        if (!*symbol || strlen(symbol) >= sizeof f.symbol || !strcmp(type, "FUTURE") || !strcmp(type, "OPTION")) continue;
+        snprintf(f.symbol, sizeof f.symbol, "%s", symbol);
+        const char *name = q["shortname"] | "";
+        if (!*name) name = q["longname"] | symbol;
+        plainText(name, strlen(name), f.name, sizeof f.name);
+        const char *kind = q["typeDisp"] | "", *exchange = q["exchDisp"] | "";
+        char info[64];
+        snprintf(info, sizeof info, "%s%s%s", kind, *kind && *exchange ? " · " : "", exchange);
+        plainText(info, strlen(info), f.info, sizeof f.info);
+        n++;
+    }
+    return n;
 }
 
 // ---- weather ----

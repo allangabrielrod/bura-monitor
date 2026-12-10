@@ -12,17 +12,9 @@ void (*onData)() = nullptr;
 static lv_obj_t *clockLabel = nullptr;
 static bool pending = false;
 
-int followedCount() {
-    int n = 0;
-    for (int i = 0; i < STOCK_COUNT; i++) n += (settings.stocks >> i) & 1;
-    return n;
-}
+int followedCount() { return stockCount; }
 
-int followed(int n) {
-    for (int i = 0; i < STOCK_COUNT; i++)
-        if ((settings.stocks >> i) & 1 && n-- == 0) return i;
-    return 0;
-}
+int followed(int n) { return n; }
 
 float inCurrency(int stock, float value) {
     if (!STOCKS[stock].money || !(settings.currency % 3)) return value;

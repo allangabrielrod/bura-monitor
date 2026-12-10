@@ -8,6 +8,7 @@
 // One chart response of the quote provider.
 struct Quote {
     float price, previous, open, high, low;
+    char currency[4];
     int count;
     float values[HISTORY_POINTS];
 };
@@ -16,6 +17,12 @@ void quoteFilter(JsonDocument &filter);
 bool parseQuote(JsonVariantConst response, Quote &out);
 // Thins a series to at most `max` points, keeping the first and last.
 int thin(const float *in, int count, float *out, int max);
+
+// An asset found by name or code.
+struct FoundAsset {
+    char symbol[16], name[40], info[48]; // info: type and exchange
+};
+int parseAssets(JsonVariantConst response, FoundAsset *out); // up to FOUND_COUNT
 
 // A city found by name.
 struct Found {

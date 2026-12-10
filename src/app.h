@@ -11,7 +11,7 @@ struct Settings {
     bool portrait = false;
     bool configured = false;
     uint8_t topics = 1; // news categories, bit i = Topic i; 0 (older saves) means finance
-    uint16_t stocks = 0x007F; // bit i = STOCKS[i] is followed
+    uint16_t stocks = 0x007F; // from the fixed list of earlier versions: bit i = POPULAR[i]
     char city[40] = "São Paulo";
     char ssid[33] = "";
     char pass[65] = "";
