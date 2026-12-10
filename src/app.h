@@ -1,0 +1,47 @@
+// State shared by the UI and the platform (device firmware or host simulator).
+#pragma once
+#include <stdint.h>
+
+struct Settings {
+    uint8_t lang = 0;        // 0 pt-BR, 1 en-US, 2 es-ES
+    uint8_t currency = 0;    // 0 BRL, 1 USD, 2 EUR
+    uint8_t interval = 1;    // index into {1, 5, 15, 30} minutes
+    uint8_t theme = 0;       // index into THEMES
+    uint8_t brightness = 70; // percent, 10..100
+    bool portrait = false;
+    bool configured = false;
+    uint16_t stocks = 0x007F; // bit i = STOCKS[i] is followed
+    char city[40] = "São Paulo";
+    char ssid[33] = "";
+    char pass[65] = "";
+};
+
+struct NetInfo {
+    char apSsid[20];
+    char apPass[16];
+    char ip[16];
+    int rssi;
+};
+
+struct SysInfo {
+    float tempC;
+    int memUsedKb, memTotalKb;
+    int cpuPct;
+    uint32_t uptimeS;
+};
+
+extern Settings settings;
+
+// Implemented by the platform.
+namespace plat {
+void save();
+void applyBrightness();
+void applyRotation();
+void restart();
+void factoryReset();
+void startSetup();  // open the access point and captive portal
+void cancelSetup(); // drop them and go back to the saved network
+void retryConnect();
+NetInfo net();
+SysInfo sys();
+} // namespace plat

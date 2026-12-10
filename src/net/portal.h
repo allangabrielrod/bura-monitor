@@ -1,0 +1,172 @@
+// The phone setup page (design: SetupPortal). Served offline, so it uses the
+// phone's own fonts and inline icons.
+#pragma once
+#include <pgmspace.h>
+
+static const char PORTAL_HTML[] PROGMEM = R"HTML(<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>bura</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0D1117;color:#F8FAFC;font:400 15px/22px 'Plus Jakarta Sans',system-ui,sans-serif;max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+main{flex:1;padding:20px;display:flex;flex-direction:column;gap:16px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.top{display:flex;justify-content:space-between;align-items:center;font:800 20px/24px system-ui;letter-spacing:-.03em}
+.top span+span{font:600 12px/16px system-ui;color:#A08E7A;letter-spacing:0}
+.bars{display:flex;gap:4px;margin-top:10px}.bars i{flex:1;height:4px;border-radius:9px;background:#2D3748}.bars i.on{background:#F59E0B}
+h1{font:800 24px/30px system-ui}.sub{color:#D8C3AD;margin-top:4px}
+.list{background:#161B22;border:1px solid #1F242C;border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 14px;border-bottom:1px solid #1F242C;width:100%;background:none;border-width:0 0 1px;text-align:left}
+.row.sel{background:#221E17}.row b{flex:1;font-weight:600;font-size:16px;overflow-wrap:anywhere}
+.row small{display:block;font-size:12px;color:#A08E7A}
+.pass{padding:0 14px 14px;background:#221E17;display:flex;flex-direction:column;gap:6px;font:600 13px/16px system-ui;color:#D8C3AD}
+.field{display:flex;align-items:center;gap:10px;height:48px;flex:none;padding:0 12px;background:#161B22;border:2px solid #2D3748;border-radius:10px}
+.field:focus-within{border-color:#F59E0B}
+.pass .field{background:#0D1117}
+.field input{flex:1;min-width:0;background:none;border:0;outline:0;font-size:16px}
+.label{font:700 13px/16px system-ui;color:#D8C3AD}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{height:36px;padding:0 12px;border:1px solid #F59E0B;border-radius:99px;background:#221E17;font:700 14px/18px system-ui}
+.chip span{color:#A08E7A;margin-left:8px}
+.add{width:40px;height:40px;border:1px solid #2D3748;border-radius:10px;background:#0D1117;color:#F59E0B;font-size:22px}
+.seg{display:flex;gap:4px;padding:4px;background:#161B22;border:1px solid #1F242C;border-radius:10px}
+.seg button{flex:1;height:40px;border:0;border-radius:8px;background:none;color:#DFE2EB;font:700 14px/18px system-ui}
+.seg button.on{background:#F59E0B;color:#0D1117}
+.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.themes button{height:52px;padding:6px;border:2px solid;border-radius:10px;display:flex;flex-direction:column;justify-content:space-between}
+.themes i{display:block;height:8px;border-radius:99px}
+footer{position:sticky;bottom:0;background:#0D1117;border-top:1px solid #1F242C;padding:12px 20px max(20px,env(safe-area-inset-bottom));display:flex;gap:8px}
+.cta{flex:1;height:52px;border:0;border-radius:12px;background:#F59E0B;color:#0D1117;font:800 16px/20px system-ui}
+.cta:disabled{opacity:.4}
+.back{width:52px;height:52px;border:1px solid #2D3748;border-radius:12px;background:#161B22;font-size:20px}
+.done{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
+.done div{width:72px;height:72px;border-radius:99px;background:#10B981;color:#0D1117;font-size:36px;display:flex;align-items:center;justify-content:center}
+.done p{color:#D8C3AD;max-width:280px}
+</style></head><body><main id="main"></main><footer id="foot"></footer>
+<script>
+const $ = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const CITIES = ['São Paulo, SP', 'Rio de Janeiro, RJ', 'Belo Horizonte, MG', 'Brasília, DF', 'Salvador, BA', 'Fortaleza, CE', 'Curitiba, PR', 'Manaus, AM', 'Recife, PE', 'Porto Alegre, RS', 'Belém, PA', 'Goiânia, GO', 'Campinas, SP', 'São Luís, MA', 'Florianópolis, SC', 'Vitória, ES'];
+let C, step = 0, first = 0, nets = null, ssid = '', pass = '', query = '';
+
+const title = (h, sub) => $('div', {}, $('h1', { textContent: h }), $('p', { className: 'sub', textContent: sub }));
+const label = text => $('span', { className: 'label', textContent: text });
+const field = props => $('div', { className: 'field' }, $('input', props));
+const selected = () => C.all.map((_, i) => i).filter(i => C.stocks >> i & 1);
+
+async function scan() {
+  try {
+    const r = await (await fetch('/scan')).json();
+    if (r.pending) return setTimeout(scan, 1500);
+    nets = r.list; render();
+  } catch { setTimeout(scan, 3000); }
+}
+
+function wifi() {
+  const list = $('div', { className: 'list' });
+  if (!nets) list.append($('div', { className: 'row', textContent: 'Procurando redes…' }));
+  for (const n of nets || []) {
+    const sel = n.name === ssid;
+    list.append($('button', { className: 'row' + (sel ? ' sel' : ''), onclick: () => { ssid = n.name; pass = ''; render(); } },
+      $('b', { textContent: n.name }), $('span', { textContent: n.open ? '' : '🔒' })));
+    if (sel && !n.open) {
+      const input = field({ type: 'password', value: pass, maxLength: 64, autocomplete: 'off', ariaLabel: 'Senha', oninput: e => pass = e.target.value });
+      const eye = $('button', { type: 'button', textContent: '👁', ariaLabel: 'Mostrar senha', style: 'background:none;border:0', onclick: () => { const i = input.firstChild; i.type = i.type === 'password' ? 'text' : 'password'; } });
+      input.append(eye);
+      list.append($('div', { className: 'pass' }, 'Senha', input));
+    }
+  }
+  return [title('Wi-Fi de casa', 'Escolha a rede que o bura vai usar.'), list];
+}
+
+function stocks() {
+  const chips = $('div', { className: 'chips' });
+  for (const i of selected())
+    chips.append($('button', { className: 'chip', onclick: () => { C.stocks &= ~(1 << i); render(); } }, C.all[i][0], $('span', { textContent: '✕' })));
+  const list = $('div', { className: 'list' });
+  const fill = () => {
+    const q = query.toLowerCase();
+    list.replaceChildren(...C.all.map((s, i) => [s, i])
+      .filter(([s, i]) => !(C.stocks >> i & 1) && (s[0] + ' ' + s[1]).toLowerCase().includes(q))
+      .map(([s, i]) => $('div', { className: 'row' }, $('b', {}, s[0], $('small', { textContent: s[1] })),
+        $('button', { className: 'add', textContent: '+', ariaLabel: 'Adicionar ' + s[0], disabled: selected().length >= 12, onclick: () => { C.stocks |= 1 << i; render(); } }))));
+  };
+  fill();
+  return [title('Ações', 'Escolha o que acompanhar. Até 12 ativos.'),
+    field({ placeholder: 'Buscar código ou nome', value: query, ariaLabel: 'Buscar', oninput: e => { query = e.target.value; fill(); } }),
+    label('Selecionadas (' + selected().length + ')'), chips, label('Sugestões'), list];
+}
+
+function city() {
+  const list = $('div', { className: 'list' });
+  const fill = () => {
+    const q = C.city.toLowerCase();
+    const hits = CITIES.filter(c => c.toLowerCase().includes(q));
+    list.replaceChildren(...(hits.length ? hits : CITIES).slice(0, 5).map(c => {
+      const name = c.split(',')[0];
+      return $('button', { className: 'row' + (name === C.city ? ' sel' : ''), onclick: () => { C.city = name; render(); } }, $('b', { textContent: name }, $('small', { textContent: c.slice(name.length + 2) + ', Brasil' })));
+    }));
+  };
+  fill();
+  return [title('Cidade', 'Para mostrar o tempo.'),
+    field({ value: C.city, maxLength: 30, ariaLabel: 'Cidade', onfocus: e => e.target.select(), oninput: e => { C.city = e.target.value; fill(); } }), list];
+}
+
+function prefs() {
+  const seg = (names, key) => $('div', { className: 'seg' }, ...names.map((n, i) => $('button', { className: C[key] === i ? 'on' : '', textContent: n, onclick: () => { C[key] = i; render(); } })));
+  const grid = $('div', { className: 'themes' }, ...C.themes.map(([name, bg, card, acc, up, down], i) => {
+    const bar = $('i', { style: `width:60%;background:${acc}` });
+    const dots = $('span', { style: 'display:flex;gap:4px' }, $('i', { style: `width:8px;background:${up}` }), $('i', { style: `width:8px;background:${down}` }), $('i', { style: `flex:1;background:${card}` }));
+    return $('button', { ariaLabel: name, style: `background:${bg};border-color:${i === C.theme ? '#F59E0B' : card}`, onclick: () => { C.theme = i; render(); } }, bar, dots);
+  }));
+  return [title('Preferências', 'Dá para mudar depois no aparelho.'), label('Moeda'), seg(['R$', 'US$', '€'], 'cur'),
+    label('Atualizar a cada'), seg(['1 min', '5 min', '15 min', '30 min'], 'iv'), label('Tema · ' + C.themes[C.theme][0]), grid];
+}
+
+const sent = () => [$('div', { className: 'done' }, $('div', { textContent: '✓' }), $('h1', { textContent: 'Configuração enviada' }),
+  $('p', { textContent: C.setup ? 'Agora olhe para o bura. Ele está se conectando à ' + ssid + ', e esta rede vai sumir do celular. É normal.' : 'O bura já está usando os novos ajustes.' }),
+  $('p', { textContent: 'Para mudar algo depois, abra o endereço que aparece em Ajustes no aparelho.' }))];
+
+const STEPS = [wifi, stocks, city, prefs];
+
+function go(n) {
+  step = n; query = '';
+  if (C.setup && n < 4) fetch('/step?n=' + n);
+  render(); scrollTo(0, 0);
+}
+
+async function send() {
+  const body = new URLSearchParams({ ssid, pass, stocks: C.stocks, city: C.city.trim(), cur: C.cur, iv: C.iv, theme: C.theme });
+  try {
+    const r = await fetch('/save', { method: 'POST', headers: { 'X-Bura': '1' }, body });
+    if (!r.ok) throw 0;
+    go(4);
+  } catch { alert('Não deu para enviar. Confira a conexão com o bura e tente de novo.'); }
+}
+
+function render() {
+  const main = document.getElementById('main'), foot = document.getElementById('foot');
+  const focused = document.activeElement?.getAttribute('aria-label');
+  const total = 4 - first;
+  const head = $('div', {}, $('div', { className: 'top' }, $('span', { textContent: 'bura' }), $('span', { textContent: step < 4 ? `Passo ${step - first + 1} de ${total}` : 'Concluído' })),
+    $('div', { className: 'bars' }, ...Array.from({ length: total }, (_, k) => $('i', { className: k + first <= step ? 'on' : '' }))));
+  main.replaceChildren(head, ...(step < 4 ? STEPS[step]() : sent()));
+  if (focused) main.querySelector(`input[aria-label="${focused}"]`)?.focus();
+  foot.hidden = step === 4;
+  foot.style.display = step === 4 ? 'none' : '';
+  const open = nets?.find(n => n.name === ssid)?.open;
+  const ok = [() => ssid && (open || pass.length >= 8), () => selected().length, () => C.city.trim(), () => true];
+  const cta = $('button', { className: 'cta', textContent: step === 3 ? (C.setup ? 'Salvar e Conectar' : 'Salvar') : 'Continuar', onclick: () => {
+    if (!ok[step]()) return alert(['Escolha a rede e digite a senha (8 caracteres ou mais).', 'Escolha ao menos um ativo.', 'Digite a cidade.'][step]);
+    step === 3 ? send() : go(step + 1);
+  } });
+  foot.replaceChildren(...(step > first ? [$('button', { className: 'back', textContent: '←', ariaLabel: 'Voltar', onclick: () => go(step - 1) })] : []), cta);
+}
+
+fetch('/config').then(r => r.json()).then(c => {
+  C = c;
+  if (C.setup) scan(); else step = first = 1;
+  render();
+});
+</script></body></html>)HTML";
