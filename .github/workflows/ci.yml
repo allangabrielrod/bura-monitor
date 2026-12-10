@@ -27,6 +27,8 @@ jobs:
     name: Build firmware
     needs: test
     runs-on: ubuntu-latest
+    env:
+      PLATFORMIO_BUILD_CACHE_DIR: ${{ github.workspace }}/.pio-cache
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,6 +38,12 @@ jobs:
         with:
           path: ~/.platformio
           key: pio-firmware-${{ runner.os }}-${{ env.PLATFORMIO_VERSION }}-${{ hashFiles('platformio.ini') }}
+      # Compiled objects, so that only what changed is rebuilt.
+      - uses: actions/cache@v4
+        with:
+          path: .pio-cache
+          key: pio-objects-${{ runner.os }}-${{ env.PLATFORMIO_VERSION }}-${{ hashFiles('platformio.ini') }}-${{ hashFiles('src/**', 'include/**') }}
+          restore-keys: pio-objects-${{ runner.os }}-${{ env.PLATFORMIO_VERSION }}-${{ hashFiles('platformio.ini') }}-
       - run: pip install "platformio==$PLATFORMIO_VERSION"
       - run: pio run
       - uses: actions/upload-artifact@v4
