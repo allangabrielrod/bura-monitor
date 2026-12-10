@@ -35,6 +35,7 @@ A serial monitor holds the port and makes uploads fail.
 - **Memory is tight.** LVGL has a 48 KB heap on the board. The tests fail if a screen exceeds it.
 - **Every visible string has three languages.** English is the default. On the device use `tx(en, pt, es)`, or the tables in `kit.cpp`. On the phone page the English string is the key in `STRINGS`. Language index: 0 Portuguese, 1 English, 2 Spanish.
 - **`Settings` is saved as one binary blob.** If its layout changes, bump the key (`settings1`) in `src/main.cpp`; users then redo setup.
+- **Add user-visible changes to [CHANGELOG.md](CHANGELOG.md)** under *Unreleased*.
 - **Fonts and icons are generated.** Do not edit `src/fonts/` or `src/ui/icons.h`; use `tools/gen_fonts.py`. Text fonts cover Latin-1 and a few symbols, and the 48 px font only digits and `:`.
 - **The logo is generated** from the owl in `src/ui/owl.cpp` by `tools/gen_logo.js`.
 - **Switch screens with `uiShow()`**, which rebuilds on the next LVGL tick, so it is safe in event callbacks.

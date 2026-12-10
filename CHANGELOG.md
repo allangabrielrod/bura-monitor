@@ -1,0 +1,17 @@
+# Changelog
+
+Notable changes to Bura Monitor. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- Firmware for the ESP32-2432S028R: dashboard, stocks with charts, news with QR links, weather and settings, using sample data.
+- Setup from a phone through a captive portal, and a settings page on the home network.
+- On-screen touch calibration at first boot.
+- Nine themes, three currencies, landscape and portrait.
+- English (default), Portuguese and Spanish.
+- Host renderer and UI tests.
+- CI that runs the tests, then builds the firmware and renders the screens.
+- MIT license and third-party notices.
+- README with an animated logo and install instructions, plus `SPEC.md` and `CLAUDE.md`.
