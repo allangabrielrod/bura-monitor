@@ -1,0 +1,338 @@
+// One request runs at a time: the UI thread fills a Job, the task fills its
+// result, and ownership passes back and forth through two queues. Only the UI
+// thread touches the data the screens read.
+#include "fetch.h"
+#include <Arduino.h>
+#include <HTTPClient.h>
+#include <NetworkClientSecure.h>
+#include <memory>
+#include <time.h>
+#include "../app.h"
+#include "../data.h"
+#include "../feed.h"
+#include "../ui/ui.h"
+
+namespace {
+
+enum Kind { RATES_JOB, QUOTE_JOB, HISTORY_JOB, WEATHER_JOB, NEWS_JOB };
+
+struct Job {
+    // Request
+    Kind kind;
+    int stock, period, lang;
+    char city[40];
+    // Result
+    bool ok;
+    Quote quote;
+    float usd, eur;
+    Weather weather;
+    News *news; // allocated while a news job runs
+    int newsCount;
+};
+
+struct Source {
+    const char *name, *url;
+};
+const Source SOURCES[3][3] = {
+    {{"InfoMoney", "https://www.infomoney.com.br/feed/"},
+     {"Money Times", "https://www.moneytimes.com.br/feed/"},
+     {"Exame", "https://exame.com/feed/"}},
+    {{"BBC", "https://feeds.bbci.co.uk/news/business/rss.xml"},
+     {"CNBC", "https://www.cnbc.com/id/10001147/device/rss/rss.html"},
+     {"MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"}},
+    {{"Cinco Días", "https://feeds.elpais.com/mrss-s/pages/ep/site/cincodias.elpais.com/portada"},
+     {"El País", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/economia/portada"},
+     {"BBC Mundo", "https://feeds.bbci.co.uk/mundo/rss.xml"}},
+};
+constexpr int PER_SOURCE = 4;
+constexpr uint32_t TIMEOUT = 10000, RETRY = 60000, NEWS_EVERY = 15 * 60000, WEATHER_EVERY = 30 * 60000;
+constexpr uint32_t HISTORY_EVERY = 5 * 60000;
+
+Job *job; // on the heap
+QueueHandle_t requests, results;
+
+// ---- task side ----
+
+// Opens a verified HTTPS connection and hands the body to `read`.
+template <typename Read> bool get(const char *url, Read read) {
+    NetworkClientSecure client;
+    client.useBuiltinCACertBundle();
+    HTTPClient http;
+    http.useHTTP10(true); // no chunked encoding, so the stream is the body
+    http.setUserAgent("bura-monitor");
+    http.setConnectTimeout(TIMEOUT);
+    http.setTimeout(TIMEOUT);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    if (!http.begin(client, url)) return false;
+    const int status = http.GET();
+    const bool ok = status == HTTP_CODE_OK && read(http);
+    if (!ok) Serial.printf("fetch failed (%d): %.60s\n", status, url);
+    http.end();
+    return ok;
+}
+
+bool getJson(const char *url, JsonDocument &doc, JsonDocument *filter = nullptr) {
+    return get(url, [&](HTTPClient &http) {
+        // The responses are a few KB: take the whole body, then parse it.
+        const String body = http.getString();
+        const auto error = filter ? deserializeJson(doc, body, DeserializationOption::Filter(*filter))
+                                  : deserializeJson(doc, body);
+        if (error) Serial.printf("bad JSON: %s after %u bytes\n", error.c_str(), body.length());
+        return !error;
+    });
+}
+
+bool getQuote(const char *symbol, int period, Quote &out) {
+    static const char *const RANGE[4] = {"range=1d&interval=15m", "range=5d&interval=60m", "range=1mo&interval=1d",
+                                         "range=1y&interval=1wk"};
+    char url[128];
+    snprintf(url, sizeof url, "https://query1.finance.yahoo.com/v8/finance/chart/%s?%s", symbol, RANGE[period]);
+    JsonDocument doc, filter;
+    quoteFilter(filter);
+    return getJson(url, doc, &filter) && parseQuote(doc.as<JsonVariantConst>(), out);
+}
+
+bool getWeather(const char *city, Weather &out) {
+    static char known[40] = "";
+    static float lat, lon;
+    if (strcmp(city, known)) {
+        String url = "https://geocoding-api.open-meteo.com/v1/search?count=1&name=";
+        for (const char *p = city; *p; p++) { // percent-encode: it is typed by hand
+            char esc[4];
+            snprintf(esc, sizeof esc, "%%%02X", (unsigned char)*p);
+            url += esc;
+        }
+        JsonDocument doc;
+        if (!getJson(url.c_str(), doc) || !parsePlace(doc.as<JsonVariantConst>(), lat, lon)) return false;
+        strlcpy(known, city, sizeof known);
+    }
+    char url[420];
+    snprintf(url, sizeof url,
+             "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&timezone=auto&forecast_days=%d"
+             "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code"
+             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+             (double)lat, (double)lon, FORECAST_COUNT + 1);
+    JsonDocument doc;
+    return getJson(url, doc) && parseWeather(doc.as<JsonVariantConst>(), out);
+}
+
+void getNews(Job &j) {
+    std::unique_ptr<ItemReader> reader(new (std::nothrow) ItemReader);
+    std::unique_ptr<News> story(new (std::nothrow) News);
+    j.newsCount = 0;
+    if (!reader || !story) return;
+    for (const Source &source : SOURCES[j.lang]) {
+        get(source.url, [&](HTTPClient &http) {
+            auto &stream = http.getStream();
+            reader->reset();
+            uint8_t chunk[256];
+            int taken = 0;
+            uint32_t last = millis();
+            while (taken < PER_SOURCE && millis() - last < TIMEOUT) {
+                const int n = stream.available() ? stream.read(chunk, sizeof chunk) : 0;
+                if (n <= 0) {
+                    if (!http.connected()) break;
+                    delay(10);
+                    continue;
+                }
+                last = millis();
+                for (int i = 0; i < n && taken < PER_SOURCE; i++)
+                    if (reader->feed((char)chunk[i]) && parseItem(reader->item(), source.name, *story)) {
+                        addNews(j.news, j.newsCount, *story);
+                        taken++;
+                    }
+            }
+            return taken > 0;
+        });
+    }
+}
+
+void task(void *) {
+    for (;;) {
+        Job *j;
+        xQueueReceive(requests, &j, portMAX_DELAY);
+        switch (j->kind) {
+        case RATES_JOB: {
+            static Quote q;
+            j->ok = getQuote("BRL=X", 0, q);
+            j->usd = j->ok ? q.price : 0;
+            j->ok = j->ok && getQuote("EURBRL=X", 0, q);
+            j->eur = j->ok ? q.price : 0;
+            break;
+        }
+        case QUOTE_JOB: j->ok = getQuote(STOCKS[j->stock].symbol, 0, j->quote); break;
+        case HISTORY_JOB: j->ok = getQuote(STOCKS[j->stock].symbol, j->period, j->quote); break;
+        case WEATHER_JOB: j->ok = getWeather(j->city, j->weather); break;
+        case NEWS_JOB:
+            getNews(*j);
+            j->ok = j->newsCount > 0;
+            break;
+        }
+        Serial.printf("fetch %d %s, free heap %u\n", (int)j->kind, j->ok ? "ok" : "failed", (unsigned)ESP.getFreeHeap());
+        xQueueSend(results, &j, portMAX_DELAY);
+    }
+}
+
+// ---- UI side ----
+
+// When something is next due, in millis(); 0 means now.
+struct Due {
+    uint32_t at = 0;
+    bool now() const { return !at || (int32_t)(millis() - at) >= 0; }
+    void in(uint32_t ms) { at = (millis() + ms) | 1; }
+};
+
+bool busy = false;
+Due ratesDue, quoteDue[STOCK_COUNT], newsDue, weatherDue, historyDue;
+int historyStock = -1, historyPeriod = -1;
+// What the data on screen was fetched for.
+int lang = -1;
+char city[40] = "";
+
+uint32_t interval() {
+    static const uint32_t MINUTES[4] = {1, 5, 15, 30};
+    return MINUTES[settings.interval % 4] * 60000;
+}
+
+void applyQuote(int s, const Quote &q) {
+    // Bitcoin is quoted in dollars; the rest already is in BRL or points.
+    const float k = s == STOCK_BTC ? RATES.usd : 1;
+    if (!(k > 0)) return;
+    Stock &stock = STOCKS[s];
+    stock.valid = true;
+    stock.price = q.price * k;
+    stock.change = q.previous > 0 ? (q.price / q.previous - 1) * 100 : 0;
+    stock.open = (q.open > 0 ? q.open : q.price) * k;
+    stock.high = q.high * k;
+    stock.low = q.low * k;
+    stock.sparkCount = thin(q.values, q.count, stock.spark, SPARK_POINTS);
+    for (int i = 0; i < stock.sparkCount; i++) stock.spark[i] *= k;
+}
+
+// True if the screens have something new to show.
+bool apply() {
+    Job &j = *job;
+    switch (j.kind) {
+    case RATES_JOB:
+        if (j.ok) RATES = {j.usd, j.eur};
+        j.ok ? ratesDue.in(interval()) : ratesDue.in(RETRY);
+        return j.ok;
+    case QUOTE_JOB:
+        if (j.ok) applyQuote(j.stock, j.quote);
+        quoteDue[j.stock].in(j.ok ? interval() : RETRY);
+        return j.ok;
+    case HISTORY_JOB: {
+        historyDue.in(j.ok ? HISTORY_EVERY : RETRY);
+        if (!j.ok) return false;
+        const float k = j.stock == STOCK_BTC ? RATES.usd : 1;
+        HISTORY.stock = j.stock;
+        HISTORY.period = j.period;
+        HISTORY.count = j.quote.count;
+        for (int i = 0; i < j.quote.count; i++) HISTORY.values[i] = j.quote.values[i] * k;
+        return true;
+    }
+    case WEATHER_JOB:
+        weatherDue.in(j.ok ? WEATHER_EVERY : RETRY);
+        if (j.ok) WEATHER = j.weather;
+        return j.ok;
+    case NEWS_JOB:
+        newsDue.in(j.ok ? NEWS_EVERY : RETRY);
+        if (!j.ok || j.lang != lang) {
+            delete[] j.news;
+            return false;
+        }
+        newsCount = j.newsCount;
+        for (int i = 0; i < newsCount; i++) {
+            NEWS[i] = j.news[i];
+            struct tm t;
+            localtime_r(&NEWS[i].when, &t);
+            if (NEWS[i].when) snprintf(NEWS[i].time, sizeof NEWS[i].time, "%d:%02d", t.tm_hour, t.tm_min);
+        }
+        delete[] j.news;
+        return true;
+    }
+    return false;
+}
+
+void send(Kind kind) {
+    job->kind = kind;
+    Job *j = job;
+    busy = xQueueSend(requests, &j, 0) == pdTRUE;
+}
+
+} // namespace
+
+namespace fetch {
+
+void begin() {
+    job = new Job();
+    requests = xQueueCreate(1, sizeof(Job *));
+    results = xQueueCreate(1, sizeof(Job *));
+    // TLS needs a deep stack. Core 0, away from the UI loop.
+    xTaskCreatePinnedToCore(task, "fetch", 12288, nullptr, 1, nullptr, 0);
+}
+
+void loop(bool online) {
+    // Batches the redraws: while quotes arrive one by one, the screen waits.
+    static bool dirty = false;
+    static uint32_t drawn = 0;
+    Job *done;
+    if (busy && xQueueReceive(results, &done, 0) == pdTRUE) {
+        busy = false;
+        dirty |= apply();
+    }
+
+    // A changed setting makes its data stale at once.
+    if (lang != settings.lang) {
+        lang = settings.lang;
+        newsCount = 0;
+        newsDue.at = 0;
+        dirty = true;
+    }
+    if (strcmp(city, settings.city)) {
+        strlcpy(city, settings.city, sizeof city);
+        WEATHER.valid = false;
+        weatherDue.at = 0;
+        dirty = true;
+    }
+    if (dirty && (!busy || millis() - drawn > 3000)) {
+        dirty = false;
+        drawn = millis();
+        uiDataChanged();
+    }
+
+    // Certificates cannot be checked before the clock is set.
+    if (busy || !online || time(nullptr) < 1700000000) return;
+
+    int stock, period;
+    if (uiDetail(&stock, &period)) {
+        if (stock != historyStock || period != historyPeriod) {
+            historyStock = stock;
+            historyPeriod = period;
+            historyDue.at = 0;
+        }
+        if (historyDue.now()) {
+            job->stock = stock;
+            job->period = period;
+            return send(HISTORY_JOB);
+        }
+    }
+    if (ratesDue.now()) return send(RATES_JOB);
+    for (int s = 0; s < STOCK_COUNT; s++)
+        if (((settings.stocks >> s) & 1) && quoteDue[s].now()) {
+            job->stock = s;
+            return send(QUOTE_JOB);
+        }
+    if (weatherDue.now()) {
+        strlcpy(job->city, city, sizeof job->city);
+        return send(WEATHER_JOB);
+    }
+    if (newsDue.now()) {
+        job->lang = lang % 3;
+        job->news = new (std::nothrow) News[NEWS_COUNT]();
+        if (!job->news) return newsDue.in(RETRY);
+        return send(NEWS_JOB);
+    }
+}
+
+} // namespace fetch

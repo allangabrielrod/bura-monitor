@@ -5,6 +5,7 @@
 #include <string.h>
 #include "../../src/app.h"
 #include "../../src/ui/ui.h"
+#include "sample.h"
 
 Settings settings;
 
@@ -65,6 +66,7 @@ int main(int argc, char **argv) {
     lv_display_set_flush_cb(d, flush);
     strcpy(settings.ssid, "CasaNet");
     uiBegin();
+    loadSample();
 
     static const char *const NAMES[SCR_COUNT] = {
         "boot", "setupLang", "setupJoin", "setupPhone", "setupConnecting", "setupError", "setupDone", "offline",

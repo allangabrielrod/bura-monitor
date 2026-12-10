@@ -230,20 +230,13 @@ void chartSet(lv_obj_t *c, const float *values, int count) {
     lv_obj_invalidate(c);
 }
 
-void fakeSeries(int seed, int count, bool up, float *out) {
-    long s = seed;
-    float v = 0;
-    out[0] = 0;
-    for (int i = 1; i < count; i++) {
-        s = (s * 9301 + 49297) % 233280;
-        v += (s / 233280.0f - 0.5f) * 2 + (up ? 0.12f : -0.12f);
-        out[i] = v;
-    }
-}
-
 // ---- numbers ----
 
 void formatNumber(char *out, size_t n, float value, int decimals) {
+    if (isnan(value)) {
+        snprintf(out, n, "\xE2\x80\x94"); // not known yet
+        return;
+    }
     const bool en = settings.lang == 1;
     char raw[24];
     snprintf(raw, sizeof raw, "%.*f", decimals, (double)fabsf(value));

@@ -1,4 +1,5 @@
 // Screen routing and the top bar with its icon tabs.
+#include <math.h>
 #include <stdio.h>
 #include <time.h>
 #include "../data.h"
@@ -22,10 +23,10 @@ int followed(int n) {
     return 0;
 }
 
-float inCurrency(int stock) {
-    static const float RATE[3] = {1.0f, 5.42f, 5.90f};
-    const Stock &s = STOCKS[stock];
-    return s.money ? s.price / RATE[settings.currency % 3] : s.price;
+float inCurrency(int stock, float value) {
+    if (!STOCKS[stock].money || !(settings.currency % 3)) return value;
+    const float rate = settings.currency % 3 == 1 ? RATES.usd : RATES.eur;
+    return rate > 0 ? value / rate : NAN;
 }
 
 const char *currencySymbol() {
@@ -107,6 +108,10 @@ static void rebuild(void *) {
     clockLabel = nullptr;
     const Theme &T = theme();
     lv_obj_t *scr = lv_screen_active();
+    static Screen drawn = SCR_BOOT;
+    const int scroll = ui.list && drawn == ui.screen ? lv_obj_get_scroll_y(ui.list) : 0;
+    drawn = ui.screen;
+    ui.list = nullptr;
     lv_obj_clean(scr);
     lv_obj_remove_style_all(scr);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -127,6 +132,10 @@ static void rebuild(void *) {
     grow(body);
     lv_obj_set_style_pad_all(body, 8, 0);
     buildContent(body);
+    if (ui.list && scroll > 0) {
+        lv_obj_update_layout(scr);
+        lv_obj_scroll_to_y(ui.list, scroll, LV_ANIM_OFF);
+    }
 }
 
 void uiShow(Screen s) {
@@ -146,6 +155,16 @@ void uiSetOnline(bool online) {
     ui.online = online;
     if (ui.screen >= SCR_DASHBOARD) uiShow(online ? ui.screen : SCR_OFFLINE);
     else if (online && ui.screen == SCR_OFFLINE) uiShow(SCR_DASHBOARD);
+}
+
+void uiDataChanged() {
+    if (ui.screen >= SCR_DASHBOARD && ui.screen <= SCR_WEATHER) uiShow(ui.screen);
+}
+
+bool uiDetail(int *stock, int *period) {
+    *stock = ui.stock;
+    *period = ui.period;
+    return ui.screen == SCR_DETAIL;
 }
 
 void uiSetReconfiguring(bool on) { ui.reconf = on; }

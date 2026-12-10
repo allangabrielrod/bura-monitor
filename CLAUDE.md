@@ -26,13 +26,17 @@ A serial monitor holds the port and makes uploads fail.
 | `src/app.h` | `Settings`, and the `plat::` functions the UI needs from the platform |
 | `src/main.cpp`, `src/hw/` | Display, touch, storage |
 | `src/net/` | Wi-Fi, captive portal, phone page (`portal.h`) |
-| `src/data.cpp` | Sample stocks, news and weather |
+| `src/data.cpp` | Data last received; read and written on the UI thread only |
+| `src/feed.cpp` | Portable parsers for quotes, weather and RSS, tested on the host |
+| `src/net/fetch.cpp` | Background task that downloads over HTTPS, and the refresh schedule |
+| `tools/sim/sample.h` | Made-up data for the renderer and tests only |
 | `test/test_ui/`, `tools/sim/` | Host tests and renderer, each with its own `plat::` stubs |
 
 ## Rules
 
 - **Keep `src/ui/` portable.** Reach hardware only through `plat::`. A new `plat::` function needs an implementation in `src/main.cpp` or `src/net/net.cpp`, and stubs in both `test/test_ui/test_main.cpp` and `tools/sim/sim.cpp`.
-- **Memory is tight.** LVGL has a 48 KB heap on the board. The tests fail if a screen exceeds it.
+- **Memory is tight.** LVGL has a 48 KB heap on the board; the tests fail if a screen exceeds it. Static RAM is nearly full, so put large buffers on the heap. HTTPS needs tens of KB free, so only one request runs at a time.
+- **Screens must work with no data.** Everything is empty until the first fetch.
 - **Every visible string has three languages.** English is the default. On the device use `tx(en, pt, es)`, or the tables in `kit.cpp`. On the phone page the English string is the key in `STRINGS`. Language index: 0 Portuguese, 1 English, 2 Spanish.
 - **`Settings` is saved as one binary blob.** If its layout changes, bump the key (`settings1`) in `src/main.cpp`; users then redo setup.
 - **Add user-visible changes to [CHANGELOG.md](CHANGELOG.md)** under *Unreleased*.
