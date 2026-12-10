@@ -10,6 +10,7 @@
 #include "ui/screens.h"
 
 Settings settings;
+Place place;
 
 static int saves = 0;
 
@@ -21,6 +22,7 @@ void restart() {}
 void factoryReset() {}
 void startSetup() {}
 void cancelSetup() {}
+void finishSetup() { uiShow(SCR_DASHBOARD); }
 void retryConnect() {}
 NetInfo net() { return {"Bura-4F2A", "coruja42", "192.168.0.42", -58}; }
 SysInfo sys() { return {47, 178, 320, 18, 90000}; }
@@ -180,6 +182,34 @@ static void test_weather_reads_the_next_days() {
     TEST_ASSERT_EQUAL_INT(27, w.temp);
     TEST_ASSERT_EQUAL_INT(5, w.days[0].weekday); // Friday
     TEST_ASSERT_TRUE(weatherIsWet(w.days[0].code));
+}
+
+static void test_cities_from_anywhere_are_listed() {
+    JsonDocument doc;
+    // Polish and Romanian letters are not in the fonts.
+    deserializeJson(doc, "{\"results\":[{\"name\":\"\xC5\x81\xC3\xB3\x64\xC5\xBA\",\"country\":\"Poland\",\"latitude\":51.7,\"longitude\":19.5},"
+                         "{\"name\":\"Bom Jesus\",\"admin1\":\"Piau\xC3\xAD\",\"country\":\"Brasil\",\"latitude\":-9.1,\"longitude\":-44.4}]}");
+    Found found[FOUND_COUNT];
+    TEST_ASSERT_EQUAL_INT(2, parsePlaces(doc.as<JsonVariantConst>(), found));
+    TEST_ASSERT_EQUAL_STRING("L\xC3\xB3\x64z", found[0].name);
+    TEST_ASSERT_EQUAL_STRING("Poland", found[0].region);
+    TEST_ASSERT_EQUAL_STRING("Piau\xC3\xAD, Brasil", found[1].region);
+}
+
+static void test_clock_follows_the_city() {
+    char zone[24];
+    zoneName(-3 * 3600, zone, sizeof zone);
+    TEST_ASSERT_EQUAL_STRING("<-0300>3:00", zone);
+    zoneName(5 * 3600 + 45 * 60, zone, sizeof zone); // Kathmandu
+    setenv("TZ", zone, 1);
+    tzset();
+    const time_t noon = 1781265600; // 2026-06-12 12:00 UTC
+    struct tm t;
+    localtime_r(&noon, &t);
+    TEST_ASSERT_EQUAL_INT(17, t.tm_hour);
+    TEST_ASSERT_EQUAL_INT(45, t.tm_min);
+    unsetenv("TZ");
+    tzset();
 }
 
 static void test_feed_text_becomes_plain() {
@@ -368,6 +398,8 @@ int main() {
     RUN_TEST(test_screens_work_before_any_data_arrives);
     RUN_TEST(test_quote_skips_gaps);
     RUN_TEST(test_weather_reads_the_next_days);
+    RUN_TEST(test_cities_from_anywhere_are_listed);
+    RUN_TEST(test_clock_follows_the_city);
     RUN_TEST(test_feed_text_becomes_plain);
     RUN_TEST(test_dates_in_both_formats);
     RUN_TEST(test_feed_items_are_split_and_sorted);

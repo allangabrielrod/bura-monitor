@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
+#include <WiFi.h>
 #include <memory>
 #include <time.h>
 #include "../app.h"
@@ -14,13 +15,15 @@
 
 namespace {
 
-enum Kind { RATES_JOB, QUOTE_JOB, HISTORY_JOB, WEATHER_JOB, NEWS_JOB };
+enum Kind { RATES_JOB, QUOTE_JOB, HISTORY_JOB, WEATHER_JOB, NEWS_JOB, SEARCH_JOB };
 
 struct Job {
     // Request
     Kind kind;
     int stock, period, lang, topics;
     char city[40];
+    float lat, lon;
+    bool known; // lat and lon are the city's
     // Result
     bool ok;
     Quote quote;
@@ -28,6 +31,8 @@ struct Job {
     Weather weather;
     News *news; // allocated while a news job runs
     int newsCount;
+    Found found[FOUND_COUNT];
+    int foundCount;
 };
 
 struct Source {
@@ -122,19 +127,27 @@ bool getQuote(const char *symbol, int period, Quote &out) {
     return getJson(url, doc, &filter) && parseQuote(doc.as<JsonVariantConst>(), out);
 }
 
-bool getWeather(const char *city, Weather &out) {
-    static char known[40] = "";
-    static float lat, lon;
-    if (strcmp(city, known)) {
-        String url = "https://geocoding-api.open-meteo.com/v1/search?count=1&name=";
-        for (const char *p = city; *p; p++) { // percent-encode: it is typed by hand
-            char esc[4];
-            snprintf(esc, sizeof esc, "%%%02X", (unsigned char)*p);
-            url += esc;
-        }
-        JsonDocument doc;
-        if (!getJson(url.c_str(), doc) || !parsePlace(doc.as<JsonVariantConst>(), lat, lon)) return false;
-        strlcpy(known, city, sizeof known);
+// Cities with that name, the biggest first. -1 if the request failed.
+int searchCities(const char *query, int lang, Found *out) {
+    static const char *const LANG[3] = {"pt", "en", "es"};
+    String url = "https://geocoding-api.open-meteo.com/v1/search?count=10&language=";
+    url += LANG[lang % 3];
+    url += "&name=";
+    for (const char *p = query; *p; p++) { // percent-encode: it is typed by hand
+        char esc[4];
+        snprintf(esc, sizeof esc, "%%%02X", (unsigned char)*p);
+        url += esc;
+    }
+    JsonDocument doc;
+    return getJson(url.c_str(), doc) ? parsePlaces(doc.as<JsonVariantConst>(), out) : -1;
+}
+
+bool getWeather(const Job &job, Weather &out) {
+    float lat = job.lat, lon = job.lon;
+    if (!job.known) { // set up before cities were picked from a search
+        std::unique_ptr<Found[]> found(new (std::nothrow) Found[FOUND_COUNT]);
+        if (!found || searchCities(job.city, 1, found.get()) < 1) return false;
+        lat = found[0].lat, lon = found[0].lon;
     }
     char url[420];
     snprintf(url, sizeof url,
@@ -219,7 +232,11 @@ void task(void *) {
         }
         case QUOTE_JOB: j->ok = getQuote(STOCKS[j->stock].symbol, 0, j->quote); break;
         case HISTORY_JOB: j->ok = getQuote(STOCKS[j->stock].symbol, j->period, j->quote); break;
-        case WEATHER_JOB: j->ok = getWeather(j->city, j->weather); break;
+        case WEATHER_JOB: j->ok = getWeather(*j, j->weather); break;
+        case SEARCH_JOB:
+            j->foundCount = searchCities(j->city, j->lang, j->found);
+            j->ok = j->foundCount >= 0;
+            break;
         case NEWS_JOB:
             getNews(*j);
             j->ok = j->newsCount > 0;
@@ -231,6 +248,13 @@ void task(void *) {
 }
 
 // ---- UI side ----
+
+void applyZone() {
+    char zone[24];
+    zoneName(place.offset, zone, sizeof zone);
+    setenv("TZ", zone, 1);
+    tzset();
+}
 
 // When something is next due, in millis(); 0 means now.
 struct Due {
@@ -246,6 +270,8 @@ int historyStock = -1, historyPeriod = -1;
 // What the data on screen was fetched for.
 int lang = -1, topics = -1;
 char city[40] = "";
+float lat = 0, lon = 0;
+String wanted, answered, answer; // city search
 
 uint32_t interval() {
     static const uint32_t MINUTES[4] = {1, 5, 15, 30};
@@ -300,8 +326,32 @@ bool apply() {
     }
     case WEATHER_JOB:
         weatherDue.in(j.ok ? WEATHER_EVERY : retry());
-        if (j.ok) WEATHER = j.weather;
+        if (j.ok) {
+            WEATHER = j.weather;
+            if (place.offset != j.weather.offset) { // another city, or daylight saving
+                place.offset = j.weather.offset;
+                plat::save();
+                applyZone();
+                newsDue.at = 0; // their times were written in the old zone
+            }
+        }
         return j.ok;
+    case SEARCH_JOB: {
+        JsonDocument doc;
+        JsonArray list = doc["list"].to<JsonArray>();
+        for (int i = 0; i < j.foundCount; i++) {
+            JsonObject o = list.add<JsonObject>();
+            o["name"] = j.found[i].name;
+            o["region"] = j.found[i].region;
+            o["lat"] = j.found[i].lat;
+            o["lon"] = j.found[i].lon;
+        }
+        if (!j.ok) doc["error"] = true;
+        answer = "";
+        serializeJson(doc, answer);
+        answered = j.city;
+        return false;
+    }
     case NEWS_JOB:
         newsDue.in(j.ok ? NEWS_EVERY : retry());
         if (!j.ok || j.lang != lang || j.topics != topics) {
@@ -328,9 +378,16 @@ void send(Kind kind) {
 }
 
 // Sends whatever is due, if anything.
-void request(bool online) {
+void request(bool data) {
+    // Someone is typing: first in line, and also during setup.
     // Certificates cannot be checked before the clock is set.
-    if (!online || time(nullptr) < 1700000000) return;
+    if (time(nullptr) < 1700000000) return;
+    if (wanted.length() && wanted != answered) {
+        strlcpy(job->city, wanted.c_str(), sizeof job->city);
+        job->lang = settings.lang % 3;
+        return send(SEARCH_JOB);
+    }
+    if (!data) return;
 
     int stock, period;
     if (uiDetail(&stock, &period)) {
@@ -347,6 +404,7 @@ void request(bool online) {
     }
     if (weatherDue.now()) {
         strlcpy(job->city, city, sizeof job->city);
+        job->lat = place.lat, job->lon = place.lon, job->known = place.known;
         return send(WEATHER_JOB);
     }
     if (ratesDue.now()) return send(RATES_JOB);
@@ -370,6 +428,16 @@ namespace fetch {
 
 int loaded() { return missing(); }
 
+bool cities(const char *query, String &json) {
+    if (answered == query) {
+        json = answer;
+        if (answer.indexOf("\"error\"") >= 0) answered = wanted = ""; // ask again next time
+        return true;
+    }
+    wanted = query;
+    return false;
+}
+
 void begin() {
     job = new Job();
     requests = xQueueCreate(1, sizeof(Job *));
@@ -378,8 +446,8 @@ void begin() {
     xTaskCreatePinnedToCore(task, "fetch", 12288, nullptr, 1, nullptr, 0);
 }
 
-void loop(bool online) {
-    static const int SHOWS[] = {DATA_QUOTES, DATA_QUOTES, DATA_QUOTES, DATA_WEATHER, DATA_NEWS}; // by Kind
+void loop(bool online, bool data) {
+    static const int SHOWS[] = {DATA_QUOTES, DATA_QUOTES, DATA_QUOTES, DATA_WEATHER, DATA_NEWS, 0}; // by Kind
     static uint32_t drawn = 0;
     bool urgent = false; // someone is waiting for it
     Job *done;
@@ -398,14 +466,15 @@ void loop(bool online) {
         newsDue.at = 0;
         dirty |= DATA_NEWS;
     }
-    if (strcmp(city, settings.city)) {
+    if (strcmp(city, settings.city) || lat != place.lat || lon != place.lon) {
         strlcpy(city, settings.city, sizeof city);
+        lat = place.lat, lon = place.lon;
         WEATHER.valid = false;
         weatherDue.at = 0;
         dirty |= DATA_WEATHER;
     }
 
-    if (!busy) request(online);
+    if (!busy && online) request(data);
 
     // One redraw for a whole round of requests, not one for each.
     if (dirty && (!busy || urgent || millis() - drawn > 10000)) {

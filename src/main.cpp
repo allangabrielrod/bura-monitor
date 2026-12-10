@@ -8,6 +8,7 @@
 #include "ui/ui.h"
 
 Settings settings;
+Place place;
 
 static CydDisplay tft;
 static Preferences prefs;
@@ -17,10 +18,12 @@ static int cpuPct = 0;
 
 // Stored as one blob; bump the key if the layout of Settings changes.
 static const char *const KEY = "settings1";
+static const char *const PLACE_KEY = "place1";
 
 static void loadSettings() {
     prefs.begin("bura");
     if (prefs.getBytesLength(KEY) == sizeof settings) prefs.getBytes(KEY, &settings, sizeof settings);
+    if (prefs.getBytesLength(PLACE_KEY) == sizeof place) prefs.getBytes(PLACE_KEY, &place, sizeof place);
 }
 
 // Raw touch ranges and axis directions differ between boards, so the first boot
@@ -65,7 +68,10 @@ static void readTouch(lv_indev_t *, lv_indev_data_t *data) {
 
 namespace plat {
 
-void save() { prefs.putBytes(KEY, &settings, sizeof settings); }
+void save() {
+    prefs.putBytes(KEY, &settings, sizeof settings);
+    prefs.putBytes(PLACE_KEY, &place, sizeof place);
+}
 
 void applyBrightness() { tft.setBrightness(settings.brightness * 255 / 100); }
 

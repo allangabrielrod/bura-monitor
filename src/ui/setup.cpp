@@ -258,7 +258,8 @@ static void setupDone(lv_obj_t *root) {
         grow(clampLabel(k, x[1], &font_500_10, T.t4, 1));
         clampLabel(item, x[2], &font_700_12, T.t1, 1);
     }
-    lv_obj_t *go = button(c, tx("Get Started", "Começar", "Empezar"), true, 36, goEvent, SCR_DASHBOARD);
+    lv_obj_t *go = button(c, tx("Get Started", "Começar", "Empezar"), true, 36,
+                            [](lv_event_t *) { plat::finishSetup(); });
     lv_obj_set_width(go, lv_pct(100));
     lv_obj_set_style_text_font(lv_obj_get_child(go, 0), &font_700_14, 0);
 }
