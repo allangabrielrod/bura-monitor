@@ -5,11 +5,14 @@
 #include "../../src/data.h"
 
 inline void loadSample() {
-    static const float PRICE[STOCK_COUNT] = {38.42f, 61.05f, 35.90f, 128455, 27.64f, 52.18f, 5.42f, 358200, 9.87f, 11.42f};
-    static const float CHANGE[STOCK_COUNT] = {1.24f, -0.87f, 0.32f, 0.58f, -1.10f, 2.05f, -0.21f, 1.80f, -2.30f, 0.15f};
+    static const float PRICE[10] = {38.42f, 61.05f, 35.90f, 128455, 27.64f, 52.18f, 5.42f, 358200, 9.87f, 11.42f};
+    static const float CHANGE[10] = {1.24f, -0.87f, 0.32f, 0.58f, -1.10f, 2.05f, -0.21f, 1.80f, -2.30f, 0.15f};
     RATES = {5.42f, 5.90f};
-    for (int i = 0; i < STOCK_COUNT; i++) {
+    stockCount = 0; // drop earlier values
+    setAssets(POPULAR, 7);
+    for (int i = 0; i < stockCount; i++) {
         Stock &s = STOCKS[i];
+        s.decimals = !s.money || PRICE[i] >= 1000 ? 0 : 2;
         s.valid = true;
         s.price = PRICE[i];
         s.change = CHANGE[i];

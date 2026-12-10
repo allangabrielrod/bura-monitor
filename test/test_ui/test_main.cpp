@@ -103,12 +103,47 @@ static void test_english_is_the_default_language() {
 
 // ---- stocks ----
 
-static void test_followed_stocks_come_from_the_mask() {
-    settings.stocks = (1 << 1) | (1 << 4) | (1 << 9);
+static void test_followed_assets_replace_the_list() {
+    const Asset list[] = {{"AAPL", "Apple"}, {"VALE3.SA", "Vale"}, {"AAPL", "again"}, {"a/b?c", "bad"}, {"", "none"},
+                          {"7203.T", "Toyota"}};
+    TEST_ASSERT_EQUAL_INT(3, setAssets(list, 6));
     TEST_ASSERT_EQUAL_INT(3, followedCount());
-    TEST_ASSERT_EQUAL_INT(1, followed(0));
-    TEST_ASSERT_EQUAL_INT(4, followed(1));
-    TEST_ASSERT_EQUAL_INT(9, followed(2));
+    TEST_ASSERT_EQUAL_STRING("VALE3", STOCKS[1].ticker);
+    TEST_ASSERT_TRUE(STOCKS[1].valid); // it was followed before: values stay
+    TEST_ASSERT_FALSE(STOCKS[0].valid);
+    TEST_ASSERT_EQUAL_STRING("7203.T", STOCKS[2].ticker);
+    TEST_ASSERT_EQUAL_INT(0, setAssets(list + 3, 2)); // nothing usable: keep what there is
+    TEST_ASSERT_EQUAL_INT(3, followedCount());
+}
+
+static void test_tickers_are_short() {
+    static const char *const CASES[][2] = {{"^BVSP", "IBOV"}, {"BRL=X", "USD"},    {"EURBRL=X", "EUR"}, {"BTC-USD", "BTC"},
+                                           {"PETR4.SA", "PETR4"}, {"^GSPC", "GSPC"}, {"SHOP.TO", "SHOP.TO"}};
+    for (const auto &c : CASES) {
+        char out[16];
+        tickerFor(c[0], out, sizeof out);
+        TEST_ASSERT_EQUAL_STRING(c[1], out);
+    }
+}
+
+static void test_searched_assets_skip_what_expires() {
+    JsonDocument doc;
+    deserializeJson(doc, R"({"quotes":[{"symbol":"AAPL","shortname":"Apple Inc.","quoteType":"EQUITY","typeDisp":"Equity","exchDisp":"NASDAQ"},
+        {"symbol":"SAAPL=F","quoteType":"FUTURE"},{"symbol":"MUCH-TOO-LONG-SYMBOL","quoteType":"EQUITY"}]})");
+    FoundAsset found[FOUND_COUNT];
+    TEST_ASSERT_EQUAL_INT(1, parseAssets(doc.as<JsonVariantConst>(), found));
+    TEST_ASSERT_EQUAL_STRING("Apple Inc.", found[0].name);
+    TEST_ASSERT_EQUAL_STRING("Equity \xC2\xB7 NASDAQ", found[0].info);
+}
+
+static void test_twelve_assets_fit_the_device_heap() {
+    setAssets(POPULAR, WATCH_MAX);
+    TEST_ASSERT_EQUAL_INT(WATCH_MAX, followedCount());
+    for (int i = 0; i < stockCount; i++) STOCKS[i] = STOCKS[0];
+    for (int s : {SCR_DASHBOARD, SCR_STOCKS}) {
+        show((Screen)s);
+        TEST_ASSERT_LESS_THAN(48 * 1024, heapUsed());
+    }
 }
 
 static void test_currency_converts_money_but_not_index_points() {
@@ -127,7 +162,7 @@ static void test_unknown_values_show_a_dash() {
 }
 
 static void test_screens_work_before_any_data_arrives() {
-    for (Stock &s : STOCKS) s.valid = false, s.sparkCount = 0;
+    for (int i = 0; i < stockCount; i++) STOCKS[i].valid = false, STOCKS[i].sparkCount = 0;
     newsCount = 0;
     WEATHER.valid = false;
     RATES = {};
@@ -392,7 +427,10 @@ int main() {
     RUN_TEST(test_percent_is_signed);
     RUN_TEST(test_number_does_not_overflow_its_buffer);
     RUN_TEST(test_english_is_the_default_language);
-    RUN_TEST(test_followed_stocks_come_from_the_mask);
+    RUN_TEST(test_followed_assets_replace_the_list);
+    RUN_TEST(test_tickers_are_short);
+    RUN_TEST(test_searched_assets_skip_what_expires);
+    RUN_TEST(test_twelve_assets_fit_the_device_heap);
     RUN_TEST(test_currency_converts_money_but_not_index_points);
     RUN_TEST(test_unknown_values_show_a_dash);
     RUN_TEST(test_screens_work_before_any_data_arrives);

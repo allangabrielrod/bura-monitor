@@ -59,7 +59,9 @@ const STRINGS = {
   'Add': ['Adicionar', 'Añadir'],
   'Stocks': ['Ações', 'Acciones'],
   'Choose what to follow. Up to 12 assets.': ['Escolha o que acompanhar. Até 12 ativos.', 'Elige qué seguir. Hasta 12 activos.'],
-  'Search code or name': ['Buscar código ou nome', 'Buscar código o nombre'],
+  'Search any stock, fund or currency': ['Buscar ação, fundo ou moeda', 'Buscar acción, fondo o moneda'],
+  'Results': ['Resultados', 'Resultados'],
+  'Nothing found.': ['Nada encontrado.', 'No se encontró nada.'],
   'Search': ['Buscar', 'Buscar'],
   'Selected': ['Selecionadas', 'Seleccionadas'],
   'Suggestions': ['Sugestões', 'Sugerencias'],
@@ -103,7 +105,6 @@ let C, step = 0, first = 0, nets = null, ssid = '', pass = '', query = '';
 const title = (h, sub) => $('div', {}, $('h1', { textContent: h }), $('p', { className: 'sub', textContent: sub }));
 const label = text => $('span', { className: 'label', textContent: text });
 const field = props => $('div', { className: 'field' }, $('input', props));
-const selected = () => C.all.map((_, i) => i).filter(i => C.stocks >> i & 1);
 
 async function scan() {
   try {
@@ -130,22 +131,46 @@ function wifi() {
   return [title(t('Home Wi-Fi'), t('Choose the network bura will use.')), list];
 }
 
+let stockHits = null, stockTimer = 0;
+async function findAssets(q, list) {
+  try {
+    const r = await (await fetch('/assets?q=' + encodeURIComponent(q), { headers: { 'X-Bura': '1' } })).json();
+    if (q !== query.trim()) return;
+    if (!r.pending) { stockHits = r; return list(); }
+  } catch (e) { /* the link drops for a moment now and then */ }
+  if (q === query.trim()) stockTimer = setTimeout(() => findAssets(q, list), 700);
+}
 function stocks() {
   const chips = $('div', { className: 'chips' });
-  for (const i of selected())
-    chips.append($('button', { className: 'chip', onclick: () => { C.stocks &= ~(1 << i); render(); } }, C.all[i][0], $('span', { textContent: '✕' })));
-  const list = $('div', { className: 'list' });
+  C.assets.forEach((a, i) => chips.append($('button', { className: 'chip', onclick: () => { C.assets.splice(i, 1); render(); } }, a[2], $('span', { textContent: '✕' }))));
+  const heading = $('div', {}), list = $('div', { className: 'list' });
+  const note = text => $('p', { textContent: text });
+  const add = a => {
+    C.assets.push(a.slice(0, 3));
+    // Back to the suggestions once something is picked.
+    query = ''; stockHits = null; clearTimeout(stockTimer); render();
+  };
+  const row = a => $('div', { className: 'row' }, $('b', {}, a[2], $('small', { textContent: a[3] ? a[1] + ' · ' + a[3] : a[1] })),
+    $('button', { className: 'add', textContent: '+', ariaLabel: t('Add') + ' ' + a[2], disabled: C.assets.length >= 12, onclick: () => add(a) }));
   const fill = () => {
-    const q = query.toLowerCase();
-    list.replaceChildren(...C.all.map((s, i) => [s, i])
-      .filter(([s, i]) => !(C.stocks >> i & 1) && (s[0] + ' ' + s[1]).toLowerCase().includes(q))
-      .map(([s, i]) => $('div', { className: 'row' }, $('b', {}, s[0], $('small', { textContent: s[1] })),
-        $('button', { className: 'add', textContent: '+', ariaLabel: t('Add') + ' ' + s[0], disabled: selected().length >= 12, onclick: () => { C.stocks |= 1 << i; render(); } }))));
+    const searching = query.trim().length > 0;
+    heading.replaceChildren(label(searching ? t('Results') : t('Suggestions')));
+    if (searching && !stockHits) return list.replaceChildren(note(t('Searching…')));
+    if (searching && stockHits.error) return list.replaceChildren(note(t('The search failed. Type again to retry.')));
+    const rows = (searching ? stockHits.list : C.popular).filter(a => !C.assets.some(b => b[0] === a[0]));
+    list.replaceChildren(...(rows.length ? rows.map(row) : [note(t('Nothing found.'))]));
   };
   fill();
+  const type = e => {
+    query = e.target.value; stockHits = null;
+    clearTimeout(stockTimer);
+    const q = query.trim();
+    if (q) stockTimer = setTimeout(() => findAssets(q, fill), 500);
+    fill();
+  };
   return [title(t('Stocks'), t('Choose what to follow. Up to 12 assets.')),
-    field({ placeholder: t('Search code or name'), value: query, ariaLabel: t('Search'), oninput: e => { query = e.target.value; fill(); } }),
-    label(t('Selected') + ' (' + selected().length + ')'), chips, label(t('Suggestions')), list];
+    field({ placeholder: t('Search any stock, fund or currency'), value: query, maxLength: 30, ariaLabel: t('Search'), oninput: type }),
+    label(t('Selected') + ' (' + C.assets.length + ')'), chips, heading, list];
 }
 
 // The device searches for the phone, which may have no internet during setup.
@@ -226,7 +251,7 @@ async function join(button) {
   alert(t('Could not connect. Check the password and try again.'));
 }
 async function send() {
-  const body = new URLSearchParams({ ssid, pass, stocks: C.stocks, city: C.city.trim(), cur: C.cur, iv: C.iv, theme: C.theme, nt: C.nt });
+  const body = new URLSearchParams({ ssid, pass, assets: C.assets.map(a => a[0] + '\t' + a[1]).join('\n'), city: C.city.trim(), cur: C.cur, iv: C.iv, theme: C.theme, nt: C.nt });
   if (C.lat !== undefined) { body.set('lat', C.lat); body.set('lon', C.lon); }
   try {
     const r = await fetch('/save', { method: 'POST', headers: { 'X-Bura': '1' }, body });
@@ -246,7 +271,7 @@ function render() {
   foot.hidden = step === 4;
   foot.style.display = step === 4 ? 'none' : '';
   const open = nets?.find(n => n.name === ssid)?.open;
-  const ok = [() => ssid && (open || pass.length >= 8), () => selected().length, () => C.picked, () => true];
+  const ok = [() => ssid && (open || pass.length >= 8), () => C.assets.length, () => C.picked, () => true];
   const cta = $('button', { className: 'cta', textContent: step === 3 ? (C.setup ? t('Save and Connect') : t('Save')) : t('Continue'), onclick: () => {
     if (!ok[step]()) return alert(t(['Choose the network and type the password (8 characters or more).', 'Choose at least one asset.', 'Choose your city from the list.'][step]));
     if (step === 0) return join(cta);

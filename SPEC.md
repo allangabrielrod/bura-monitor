@@ -13,9 +13,9 @@ A desk display for stocks, news and weather, set up from a phone and used by tou
 1. Calibrate touch by tapping the four corners.
 2. Choose a language: English (default), Português or Español.
 3. The device opens the network `Bura-XXXX`, with a new password each time, and shows a QR code to join it.
-4. A captive portal (`192.168.4.1`) asks, in order, for home Wi-Fi, stocks, city, and preferences (currency, refresh interval, theme, news categories). The device joins that Wi-Fi right after the first step, so a wrong password shows up at once, and searches cities for the phone: any city in the world, listed with state and country.
+4. A captive portal (`192.168.4.1`) asks, in order, for home Wi-Fi, stocks, city, and preferences (currency, refresh interval, theme, news categories). The device joins that Wi-Fi right after the first step, so a wrong password shows up at once, and searches cities for the phone: any city in the world, listed with state and country. Stocks are searched the same way.
 5. The device connects within 20 seconds, or shows an error with *Try Again* and *Show Code*.
-6. A summary screen leads to the dashboard. The setup network closes about 8 seconds after connecting.
+6. A summary screen restarts the device, on a tap or after a minute, and it loads the data and opens the dashboard. The setup network closes about 8 seconds after connecting.
 
 ## Later boots
 
@@ -42,7 +42,7 @@ A top bar with the owl, the time (except on the dashboard) and five tabs:
 | System | Temperature, memory and processor load with history, uptime |
 | Advanced | Restart, or erase everything after confirmation |
 
-Reopening setup keeps the settings, and *Cancel* restores the previous connection.
+Reopening setup keeps the settings, and *Cancel* restarts the device with what it had. A request that has not returned after five minutes also restarts it.
 
 ## Appearance
 
@@ -74,11 +74,12 @@ Once connected, the device serves the same page at its own address to edit stock
 | Route | Purpose |
 |---|---|
 | `GET /` | The page |
-| `GET /config` | Current choices, available stocks and themes |
+| `GET /config` | Current choices, suggested assets and themes |
 | `GET /scan` | Nearby networks (setup only) |
 | `GET /step` | Moves the progress shown on the device (setup only) |
 | `POST /join`, `GET /join` | Tries the chosen network and reports the result (setup only) |
 | `GET /cities?q=` | City search, asked by the device on the page's behalf |
+| `GET /assets?q=` | Asset search, the same way |
 | `POST /save` | Applies the choices; requires the `X-Bura` header |
 
 ## Storage and security
@@ -89,10 +90,10 @@ Once connected, the device serves the same page at its own address to edit stock
 
 ## Limits
 
-- Between 1 and 12 followed stocks, from a fixed list of 10.
+- Between 1 and 12 followed assets: stocks, indices, funds, currencies and crypto that Yahoo Finance lists. Futures and options are left out.
+- Prices are converted to the chosen currency; indices stay in points. An asset that cannot be quoted shows a dash.
 - Data is kept in memory only, so after a restart without internet there is nothing to show.
 
 ## Not implemented
 
-- Choosing stocks outside the fixed list.
 - Firmware updates over the air.

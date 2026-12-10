@@ -15,13 +15,14 @@
 
 namespace {
 
-enum Kind { RATES_JOB, QUOTE_JOB, HISTORY_JOB, WEATHER_JOB, NEWS_JOB, SEARCH_JOB };
+enum Kind { RATES_JOB, QUOTE_JOB, HISTORY_JOB, WEATHER_JOB, NEWS_JOB, SEARCH_JOB, ASSET_JOB };
 
 struct Job {
     // Request
     Kind kind;
     int stock, period, lang, topics;
-    char city[40];
+    char symbol[16];
+    char city[40]; // or what is being searched
     float lat, lon;
     bool known; // lat and lon are the city's
     // Result
@@ -32,6 +33,7 @@ struct Job {
     News *news; // allocated while a news job runs
     int newsCount;
     Found found[FOUND_COUNT];
+    FoundAsset assets[FOUND_COUNT];
     int foundCount;
 };
 
@@ -101,7 +103,12 @@ template <typename Read> bool get(const char *url, Read read) {
     if (!http.begin(client, url)) return false;
     const int status = http.GET();
     const bool ok = status == HTTP_CODE_OK && read(http);
-    if (!ok) Serial.printf("fetch failed (%d): %.60s\n", status, url);
+    if (!ok) { // enough to tell a network fault from a lack of memory
+        char tls[64] = "";
+        client.lastError(tls, sizeof tls);
+        Serial.printf("fetch failed (%d): %.90s | wifi %d, %d dBm, free %u, largest %u, tls: %s\n", status, url,
+                      WiFi.status(), WiFi.RSSI(), ESP.getFreeHeap(), ESP.getMaxAllocHeap(), tls);
+    }
     http.end();
     return ok;
 }
@@ -117,14 +124,61 @@ bool getJson(const char *url, JsonDocument &doc, JsonDocument *filter = nullptr)
     });
 }
 
+// Percent-encodes what was typed or saved.
+String encoded(const char *text) {
+    String out;
+    for (const char *p = text; *p; p++) {
+        char esc[4] = {*p};
+        if (!isalnum((unsigned char)*p) && !strchr(".-_=", *p)) snprintf(esc, sizeof esc, "%%%02X", (unsigned char)*p);
+        out += esc;
+    }
+    return out;
+}
+
 bool getQuote(const char *symbol, int period, Quote &out) {
     static const char *const RANGE[4] = {"range=1d&interval=15m", "range=5d&interval=60m", "range=1mo&interval=1d",
                                          "range=1y&interval=1wk"};
-    char url[128];
-    snprintf(url, sizeof url, "https://query1.finance.yahoo.com/v8/finance/chart/%s?%s", symbol, RANGE[period]);
+    char url[160];
+    snprintf(url, sizeof url, "https://query1.finance.yahoo.com/v8/finance/chart/%s?%s", encoded(symbol).c_str(), RANGE[period]);
     JsonDocument doc, filter;
     quoteFilter(filter);
     return getJson(url, doc, &filter) && parseQuote(doc.as<JsonVariantConst>(), out);
+}
+
+// What one unit of a currency is worth in BRL; 0 if it cannot be known now.
+float inBrl(const char *currency) {
+    static struct { char code[4]; float rate; uint32_t at; } cache[6];
+    static int oldest = 0;
+    char code[4];
+    snprintf(code, sizeof code, "%s", currency);
+    float unit = 1;
+    // Some exchanges quote in hundredths.
+    if (!strcmp(code, "GBp")) strcpy(code, "GBP"), unit = 0.01f;
+    if (!strcmp(code, "ZAc")) strcpy(code, "ZAR"), unit = 0.01f;
+    if (!strcmp(code, "ILA")) strcpy(code, "ILS"), unit = 0.01f;
+    if (!*code || !strcmp(code, "BRL")) return unit;
+    for (auto &c : cache)
+        if (!strcmp(c.code, code) && millis() - c.at < 10 * 60000) return c.rate * unit;
+    char symbol[16];
+    snprintf(symbol, sizeof symbol, "%sBRL=X", code);
+    std::unique_ptr<Quote> q(new (std::nothrow) Quote);
+    if (!q || !getQuote(symbol, 0, *q)) return 0;
+    auto &c = cache[oldest++ % 6];
+    strcpy(c.code, code);
+    c.rate = q->price;
+    c.at = millis();
+    return q->price * unit;
+}
+
+// A quote with its prices in BRL; index points stay as they are.
+bool getAsset(const char *symbol, int period, Quote &q) {
+    if (!getQuote(symbol, period, q)) return false;
+    if (symbol[0] == '^') return true;
+    const float k = inBrl(q.currency);
+    if (!(k > 0)) return false;
+    q.price *= k, q.previous *= k, q.open *= k, q.high *= k, q.low *= k;
+    for (int i = 0; i < q.count; i++) q.values[i] *= k;
+    return true;
 }
 
 // Cities with that name, the biggest first. -1 if the request failed.
@@ -132,14 +186,17 @@ int searchCities(const char *query, int lang, Found *out) {
     static const char *const LANG[3] = {"pt", "en", "es"};
     String url = "https://geocoding-api.open-meteo.com/v1/search?count=10&language=";
     url += LANG[lang % 3];
-    url += "&name=";
-    for (const char *p = query; *p; p++) { // percent-encode: it is typed by hand
-        char esc[4];
-        snprintf(esc, sizeof esc, "%%%02X", (unsigned char)*p);
-        url += esc;
-    }
+    url += "&name=" + encoded(query);
     JsonDocument doc;
     return getJson(url.c_str(), doc) ? parsePlaces(doc.as<JsonVariantConst>(), out) : -1;
+}
+
+int searchAssets(const char *query, FoundAsset *out) {
+    const String url = "https://query1.finance.yahoo.com/v1/finance/search?quotesCount=14&newsCount=0&listsCount=0&q=" + encoded(query);
+    JsonDocument doc, filter;
+    JsonObject item = filter["quotes"][0].to<JsonObject>();
+    for (const char *key : {"symbol", "shortname", "longname", "quoteType", "typeDisp", "exchDisp"}) item[key] = true;
+    return getJson(url.c_str(), doc, &filter) ? parseAssets(doc.as<JsonVariantConst>(), out) : -1;
 }
 
 bool getWeather(const Job &job, Weather &out) {
@@ -230,8 +287,12 @@ void task(void *) {
             j->eur = j->ok ? q.price : 0;
             break;
         }
-        case QUOTE_JOB: j->ok = getQuote(STOCKS[j->stock].symbol, 0, j->quote); break;
-        case HISTORY_JOB: j->ok = getQuote(STOCKS[j->stock].symbol, j->period, j->quote); break;
+        case QUOTE_JOB: j->ok = getAsset(j->symbol, 0, j->quote); break;
+        case HISTORY_JOB: j->ok = getAsset(j->symbol, j->period, j->quote); break;
+        case ASSET_JOB:
+            j->foundCount = searchAssets(j->city, j->assets);
+            j->ok = j->foundCount >= 0;
+            break;
         case WEATHER_JOB: j->ok = getWeather(*j, j->weather); break;
         case SEARCH_JOB:
             j->foundCount = searchCities(j->city, j->lang, j->found);
@@ -264,9 +325,13 @@ struct Due {
 };
 
 bool busy = false;
-Due ratesDue, quoteDue[STOCK_COUNT], newsDue, weatherDue, historyDue;
+uint32_t sentAt = 0;
+constexpr uint32_t STUCK = 5 * 60000; // far longer than the slowest round of feeds
+Due ratesDue, quoteDue[WATCH_MAX], newsDue, weatherDue, historyDue;
 int dirty = 0; // DATA_ bits not yet on screen
 int historyStock = -1, historyPeriod = -1;
+uint8_t failures[WATCH_MAX]; // in a row, for each followed asset
+uint32_t revision = 0;       // of the followed list
 // What the data on screen was fetched for.
 int lang = -1, topics = -1;
 char city[40] = "";
@@ -279,24 +344,21 @@ uint32_t interval() {
 }
 
 void applyQuote(int s, const Quote &q) {
-    // Bitcoin is quoted in dollars; the rest already is in BRL or points.
-    const float k = s == STOCK_BTC ? RATES.usd : 1;
-    if (!(k > 0)) return;
     Stock &stock = STOCKS[s];
     stock.valid = true;
-    stock.price = q.price * k;
+    stock.price = q.price;
+    stock.decimals = !stock.money || q.price >= 1000 ? 0 : q.price < 1 ? 4 : 2;
     stock.change = q.previous > 0 ? (q.price / q.previous - 1) * 100 : 0;
-    stock.open = (q.open > 0 ? q.open : q.price) * k;
-    stock.high = q.high * k;
-    stock.low = q.low * k;
+    stock.open = q.open > 0 ? q.open : q.price;
+    stock.high = q.high;
+    stock.low = q.low;
     stock.sparkCount = thin(q.values, q.count, stock.spark, SPARK_POINTS);
-    for (int i = 0; i < stock.sparkCount; i++) stock.spark[i] *= k;
 }
 
 int missing() {
     bool quotes = RATES.usd > 0 && RATES.eur > 0;
-    for (int i = 0; i < STOCK_COUNT; i++)
-        if ((settings.stocks >> i) & 1) quotes = quotes && STOCKS[i].valid;
+    // One asset the provider cannot quote must not hold up the rest.
+    for (int i = 0; i < stockCount; i++) quotes = quotes && (STOCKS[i].valid || failures[i] >= 3);
     return !WEATHER.valid ? 0 : !quotes || !newsCount ? 1 : 2;
 }
 
@@ -311,17 +373,18 @@ bool apply() {
         ratesDue.in(j.ok ? interval() : retry());
         return j.ok;
     case QUOTE_JOB:
+        if (j.stock >= stockCount || strcmp(j.symbol, STOCKS[j.stock].symbol)) return false; // no longer followed there
         if (j.ok) applyQuote(j.stock, j.quote);
+        failures[j.stock] = j.ok ? 0 : failures[j.stock] < 3 ? failures[j.stock] + 1 : 3;
         quoteDue[j.stock].in(j.ok ? interval() : retry());
         return j.ok;
     case HISTORY_JOB: {
         historyDue.in(j.ok ? HISTORY_EVERY : retry());
-        if (!j.ok) return false;
-        const float k = j.stock == STOCK_BTC ? RATES.usd : 1;
+        if (!j.ok || j.stock >= stockCount || strcmp(j.symbol, STOCKS[j.stock].symbol)) return false;
         HISTORY.stock = j.stock;
         HISTORY.period = j.period;
         HISTORY.count = j.quote.count;
-        for (int i = 0; i < j.quote.count; i++) HISTORY.values[i] = j.quote.values[i] * k;
+        for (int i = 0; i < j.quote.count; i++) HISTORY.values[i] = j.quote.values[i];
         return true;
     }
     case WEATHER_JOB:
@@ -336,6 +399,22 @@ bool apply() {
             }
         }
         return j.ok;
+    case ASSET_JOB: {
+        JsonDocument doc;
+        JsonArray list = doc["list"].to<JsonArray>();
+        for (int i = 0; i < j.foundCount; i++) {
+            const FoundAsset &a = j.assets[i];
+            char ticker[16];
+            tickerFor(a.symbol, ticker, sizeof ticker);
+            JsonArray o = list.add<JsonArray>();
+            o.add(a.symbol), o.add(a.name), o.add(ticker), o.add(a.info);
+        }
+        if (!j.ok) doc["error"] = true;
+        answer = "";
+        serializeJson(doc, answer);
+        answered = String("a") + j.city;
+        return false;
+    }
     case SEARCH_JOB: {
         JsonDocument doc;
         JsonArray list = doc["list"].to<JsonArray>();
@@ -349,7 +428,7 @@ bool apply() {
         if (!j.ok) doc["error"] = true;
         answer = "";
         serializeJson(doc, answer);
-        answered = j.city;
+        answered = String("c") + j.city;
         return false;
     }
     case NEWS_JOB:
@@ -372,6 +451,7 @@ bool apply() {
 }
 
 void send(Kind kind) {
+    sentAt = millis();
     job->kind = kind;
     Job *j = job;
     busy = xQueueSend(requests, &j, 0) == pdTRUE;
@@ -383,9 +463,9 @@ void request(bool data) {
     // Certificates cannot be checked before the clock is set.
     if (time(nullptr) < 1700000000) return;
     if (wanted.length() && wanted != answered) {
-        strlcpy(job->city, wanted.c_str(), sizeof job->city);
+        strlcpy(job->city, wanted.c_str() + 1, sizeof job->city); // after the kind
         job->lang = settings.lang % 3;
-        return send(SEARCH_JOB);
+        return send(wanted[0] == 'a' ? ASSET_JOB : SEARCH_JOB);
     }
     if (!data) return;
 
@@ -398,6 +478,7 @@ void request(bool data) {
         }
         if (historyDue.now()) {
             job->stock = stock;
+            strlcpy(job->symbol, STOCKS[stock].symbol, sizeof job->symbol);
             job->period = period;
             return send(HISTORY_JOB);
         }
@@ -408,9 +489,10 @@ void request(bool data) {
         return send(WEATHER_JOB);
     }
     if (ratesDue.now()) return send(RATES_JOB);
-    for (int s = 0; s < STOCK_COUNT; s++)
-        if (((settings.stocks >> s) & 1) && quoteDue[s].now()) {
+    for (int s = 0; s < stockCount; s++)
+        if (quoteDue[s].now()) {
             job->stock = s;
+            strlcpy(job->symbol, STOCKS[s].symbol, sizeof job->symbol);
             return send(QUOTE_JOB);
         }
     if (newsDue.now()) {
@@ -428,13 +510,14 @@ namespace fetch {
 
 int loaded() { return missing(); }
 
-bool cities(const char *query, String &json) {
-    if (answered == query) {
+bool search(bool assets, const char *query, String &json) {
+    const String key = String(assets ? "a" : "c") + query;
+    if (answered == key) {
         json = answer;
         if (answer.indexOf("\"error\"") >= 0) answered = wanted = ""; // ask again next time
         return true;
     }
-    wanted = query;
+    wanted = key;
     return false;
 }
 
@@ -447,7 +530,12 @@ void begin() {
 }
 
 void loop(bool online, bool data) {
-    static const int SHOWS[] = {DATA_QUOTES, DATA_QUOTES, DATA_QUOTES, DATA_WEATHER, DATA_NEWS, 0}; // by Kind
+    // A connection that never returns would stop all updates for good.
+    if (busy && millis() - sentAt > STUCK) {
+        Serial.println("fetch stuck, restarting");
+        ESP.restart();
+    }
+    static const int SHOWS[] = {DATA_QUOTES, DATA_QUOTES, DATA_QUOTES, DATA_WEATHER, DATA_NEWS, 0, 0}; // by Kind
     static uint32_t drawn = 0;
     bool urgent = false; // someone is waiting for it
     Job *done;
@@ -465,6 +553,12 @@ void loop(bool online, bool data) {
         newsCount = 0;
         newsDue.at = 0;
         dirty |= DATA_NEWS;
+    }
+    if (revision != stockRevision) {
+        revision = stockRevision;
+        for (int i = 0; i < WATCH_MAX; i++) quoteDue[i].at = 0, failures[i] = 0;
+        historyStock = HISTORY.stock = -1;
+        dirty |= DATA_QUOTES;
     }
     if (strcmp(city, settings.city) || lat != place.lat || lon != place.lon) {
         strlcpy(city, settings.city, sizeof city);

@@ -1,10 +1,11 @@
 // Market, news and weather data as last received. Empty until the first fetch.
 // Written and read only on the UI thread.
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include <time.h>
 
-constexpr int STOCK_COUNT = 10;
+constexpr int WATCH_MAX = 12; // assets followed at once
 constexpr int NEWS_COUNT = 7;
 constexpr int FORECAST_COUNT = 5;
 constexpr int SPARK_POINTS = 24;
@@ -13,12 +14,15 @@ constexpr int HISTORY_POINTS = 80;
 // News categories.
 enum Topic { TOPIC_FINANCE, TOPIC_POLITICS, TOPIC_TECH, TOPIC_SPORTS, TOPIC_FUN, TOPIC_COUNT };
 
-// Stocks with a fixed role, by position in STOCKS.
-constexpr int STOCK_USD = 6, STOCK_BTC = 7;
+// An asset as picked on the phone and saved.
+struct Asset {
+    char symbol[16]; // at the quote provider
+    char name[40];
+};
 
 struct Stock {
-    const char *ticker, *name;
-    const char *symbol; // at the quote provider
+    char symbol[16], name[40];
+    char ticker[16]; // the short form shown
     uint8_t decimals;
     bool money; // false for index points
     // Live values; prices of money are in BRL.
@@ -62,7 +66,21 @@ struct Rates {
     float usd, eur; // in BRL; 0 while unknown
 };
 
-extern Stock STOCKS[STOCK_COUNT];
+// WATCH_MAX entries, the first stockCount followed. Allocated by the first
+// setAssets(): the heap is tiny until the system has started.
+extern Stock *STOCKS;
+extern int stockCount;
+extern uint32_t stockRevision; // changes with the list
+
+// Suggestions, in the order the old fixed list had them: the first seven are the default.
+constexpr int POPULAR_COUNT = 15;
+extern const Asset POPULAR[POPULAR_COUNT];
+
+// Replaces the followed assets, skipping repeated and malformed ones. Those
+// that stay keep their values. Returns how many were taken.
+int setAssets(const Asset *list, int count);
+int getAssets(Asset *out); // WATCH_MAX entries
+void tickerFor(const char *symbol, char *out, size_t size);
 extern News *const NEWS; // NEWS_COUNT entries, on the heap: static RAM is short
 extern int newsCount;
 extern Weather WEATHER;

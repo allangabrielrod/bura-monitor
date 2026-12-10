@@ -236,6 +236,7 @@ static void stocks(lv_obj_t *body) {
 
 static void detail(lv_obj_t *body) {
     const Theme &T = theme();
+    if (ui.stock >= stockCount) ui.stock = 0; // the list changed from the phone
     const int s = ui.stock;
     lv_obj_t *head = row(body, 6);
     lv_obj_set_width(head, lv_pct(100));

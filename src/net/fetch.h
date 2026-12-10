@@ -10,7 +10,7 @@ void loop(bool online, bool data);
 // What is still missing before the screens are complete: 0 weather, 1 quotes or
 // news, 2 nothing.
 int loaded();
-// City search for the phone page, which has no internet while setting up.
-// False while the answer for this query is still on its way.
-bool cities(const char *query, String &json);
+// City and asset search for the phone page, which has no internet while setting
+// up. False while the answer for this query is still on its way.
+bool search(bool assets, const char *query, String &json);
 } // namespace fetch

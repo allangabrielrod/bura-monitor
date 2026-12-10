@@ -24,3 +24,5 @@ Notable changes to Bura Monitor. The format follows [Keep a Changelog](https://k
 - The loading icon on the boot and connecting screens turns.
 - Any city in the world can be picked on the phone, from a search that shows state and country. The clock follows its time zone.
 - First-time setup joins your Wi-Fi after the first step, so a wrong password shows up right away.
+- Follow any stock, index, fund, currency or crypto: the phone page searches Yahoo Finance through the device. Prices are converted to your currency.
+- The device restarts when setup ends, so that downloads do not fail for lack of memory and leave it on the boot screen.

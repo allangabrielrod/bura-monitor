@@ -1,19 +1,79 @@
 #include "data.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
 #include "ui/icons.h"
 
-#define EMPTY false, 0, 0, 0, 0, 0, {}, 0
-Stock STOCKS[STOCK_COUNT] = {
-    {"PETR4", "Petrobras PN", "PETR4.SA", 2, true, EMPTY},
-    {"VALE3", "Vale ON", "VALE3.SA", 2, true, EMPTY},
-    {"ITUB4", "Itaú Unibanco PN", "ITUB4.SA", 2, true, EMPTY},
-    {"IBOV", "Ibovespa", "%5EBVSP", 0, false, EMPTY},
-    {"BBAS3", "Banco do Brasil ON", "BBAS3.SA", 2, true, EMPTY},
-    {"WEGE3", "WEG ON", "WEGE3.SA", 2, true, EMPTY},
-    {"USD", "US Dollar", "BRL=X", 2, true, EMPTY},
-    {"BTC", "Bitcoin", "BTC-USD", 0, true, EMPTY}, // quoted in dollars, converted
-    {"MGLU3", "Magazine Luiza ON", "MGLU3.SA", 2, true, EMPTY},
-    {"ABEV3", "Ambev ON", "ABEV3.SA", 2, true, EMPTY},
+Stock *STOCKS = nullptr;
+int stockCount = 0;
+uint32_t stockRevision = 0;
+
+const Asset POPULAR[POPULAR_COUNT] = {
+    {"PETR4.SA", "Petrobras PN"},   {"VALE3.SA", "Vale ON"},       {"ITUB4.SA", "Itaú Unibanco PN"},
+    {"^BVSP", "Ibovespa"},          {"BBAS3.SA", "Banco do Brasil ON"}, {"WEGE3.SA", "WEG ON"},
+    {"BRL=X", "US Dollar"},         {"BTC-USD", "Bitcoin"},        {"MGLU3.SA", "Magazine Luiza ON"},
+    {"ABEV3.SA", "Ambev ON"},       {"EURBRL=X", "Euro"},          {"ETH-USD", "Ethereum"},
+    {"^GSPC", "S&P 500"},           {"AAPL", "Apple"},             {"MSFT", "Microsoft"},
 };
+
+// It goes into a web address, so only what symbols are made of.
+static bool validSymbol(const char *s) {
+    size_t n = 0;
+    for (; n < sizeof Asset::symbol && s[n]; n++)
+        if (!isalnum((unsigned char)s[n]) && !strchr(".^=-&", s[n])) return false;
+    return n && n < sizeof Asset::symbol;
+}
+
+void tickerFor(const char *symbol, char *out, size_t size) {
+    if (!strcmp(symbol, "^BVSP")) symbol = "IBOV";
+    if (!strcmp(symbol, "BRL=X")) symbol = "USD";
+    if (*symbol == '^') symbol++;
+    size_t n = strlen(symbol);
+    static const char *const SUFFIXES[] = {"BRL=X", "=X", ".SA", "-USD", "-BRL"};
+    for (const char *suffix : SUFFIXES) {
+        const size_t k = strlen(suffix);
+        if (n > k && !strcmp(symbol + n - k, suffix)) {
+            n -= k;
+            break;
+        }
+    }
+    snprintf(out, size, "%.*s", (int)n, symbol);
+}
+
+int setAssets(const Asset *list, int count) {
+    if (!STOCKS) STOCKS = new Stock[WATCH_MAX]();
+    Stock *next = new Stock[WATCH_MAX]();
+    int n = 0;
+    for (int i = 0; i < count && n < WATCH_MAX; i++) {
+        const Asset &a = list[i];
+        if (!validSymbol(a.symbol)) continue;
+        bool repeated = false;
+        for (int k = 0; k < n; k++) repeated |= !strcmp(next[k].symbol, a.symbol);
+        if (repeated) continue;
+        Stock &s = next[n++];
+        for (int k = 0; k < stockCount; k++)
+            if (!strcmp(STOCKS[k].symbol, a.symbol)) s = STOCKS[k];
+        snprintf(s.symbol, sizeof s.symbol, "%s", a.symbol);
+        snprintf(s.name, sizeof s.name, "%.*s", (int)sizeof a.name - 1, a.name);
+        tickerFor(s.symbol, s.ticker, sizeof s.ticker);
+        s.money = s.symbol[0] != '^';
+    }
+    if (n) { // never left with nothing to show
+        memcpy(STOCKS, next, WATCH_MAX * sizeof *next);
+        stockCount = n;
+        stockRevision++;
+    }
+    delete[] next;
+    return n;
+}
+
+int getAssets(Asset *out) {
+    for (int i = 0; i < stockCount; i++) {
+        memcpy(out[i].symbol, STOCKS[i].symbol, sizeof out[i].symbol);
+        memcpy(out[i].name, STOCKS[i].name, sizeof out[i].name);
+    }
+    return stockCount;
+}
 
 News *const NEWS = new News[NEWS_COUNT]();
 int newsCount = 0;

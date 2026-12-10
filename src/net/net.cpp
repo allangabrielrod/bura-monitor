@@ -13,6 +13,7 @@
 #include "portal.h"
 
 constexpr uint32_t CONNECT_TIMEOUT = 20000, RETRY_EVERY = 30000, AP_LINGER = 8000;
+constexpr uint32_t SUMMARY_LINGER = 60000; // then it restarts by itself
 
 enum class State { Idle, Booting, Run, Join, Connecting, Failed };
 
@@ -22,9 +23,10 @@ static DNSServer dns;
 static WebServer server(80);
 static bool serving = false, apOpen = false, clockStarted = false;
 static bool filled = false; // all the data has arrived at least once
+// The setup network does not give all its memory back, and HTTPS needs it:
+// setup ends in a restart.
+static bool restartDue = false;
 static int stage = -1;      // boot progress on screen
-static Settings backup; // restored when a reopened setup is cancelled
-static Place backupPlace;
 static String joinSsid; // network the phone asked to try, during setup
 static uint32_t joinStart = 0;
 static NetInfo info = {"", "", "", 0};
@@ -75,7 +77,22 @@ static void sendConfig() {
         j += ",\"lat\":" + String(place.lat, 4);
         j += ",\"lon\":" + String(place.lon, 4);
     }
-    j += ",\"stocks\":" + String(settings.stocks);
+    auto asset = [&j](const char *symbol, const char *name) {
+        char ticker[16];
+        tickerFor(symbol, ticker, sizeof ticker);
+        j += "[" + quoted(symbol) + "," + quoted(name) + "," + quoted(ticker) + "]";
+    };
+    j += ",\"assets\":[";
+    for (int i = 0; i < stockCount; i++) {
+        if (i) j += ',';
+        asset(STOCKS[i].symbol, STOCKS[i].name);
+    }
+    j += "],\"popular\":[";
+    for (int i = 0; i < POPULAR_COUNT; i++) {
+        if (i) j += ',';
+        asset(POPULAR[i].symbol, POPULAR[i].name);
+    }
+    j += "]";
     j += ",\"cur\":" + String(settings.currency);
     j += ",\"iv\":" + String(settings.interval);
     j += ",\"theme\":" + String(settings.theme);
@@ -86,12 +103,7 @@ static void sendConfig() {
         j += quoted(topicName(i, settings.lang));
     }
     j += "]";
-    j += ",\"all\":[";
-    for (int i = 0; i < STOCK_COUNT; i++) {
-        if (i) j += ',';
-        j += "[" + quoted(STOCKS[i].ticker) + "," + quoted(STOCKS[i].name) + "]";
-    }
-    j += "],\"themes\":[";
+    j += ",\"themes\":[";
     for (int i = 0; i < THEME_COUNT; i++) {
         const Theme &t = THEMES[i];
         char colors[80];
@@ -165,15 +177,31 @@ static long bounded(const char *name, long fallback, long max) {
     return v < 0 || v > max ? fallback : v;
 }
 
+// One "symbol<tab>name" line for each asset the phone sent.
+static void saveAssets(const String &text) {
+    Asset list[WATCH_MAX] = {};
+    int n = 0, at = 0;
+    while (at < (int)text.length() && n < WATCH_MAX) {
+        int end = text.indexOf('\n', at);
+        if (end < 0) end = text.length();
+        const int tab = text.indexOf('\t', at);
+        if (tab > at && tab < end && tab - at < (int)sizeof list[n].symbol) {
+            strlcpy(list[n].symbol, text.substring(at, tab).c_str(), sizeof list[n].symbol);
+            const String name = text.substring(tab + 1, end);
+            plainText(name.c_str(), name.length(), list[n].name, sizeof list[n].name);
+            n++;
+        }
+        at = end + 1;
+    }
+    setAssets(list, n);
+}
+
 static void save() {
     // A header that other sites cannot add without CORS, which is never granted.
     if (!server.hasHeader("X-Bura")) {
         server.send(403);
         return;
     }
-    const long mask = bounded("stocks", settings.stocks, (1 << STOCK_COUNT) - 1);
-    int count = 0;
-    for (int i = 0; i < STOCK_COUNT; i++) count += (mask >> i) & 1;
     if (apOpen) {
         const String ssid = server.arg("ssid"), pass = server.arg("pass");
         if (ssid.isEmpty() || ssid.length() >= sizeof settings.ssid || pass.length() >= sizeof settings.pass) {
@@ -183,7 +211,7 @@ static void save() {
         strlcpy(settings.ssid, ssid.c_str(), sizeof settings.ssid);
         strlcpy(settings.pass, pass.c_str(), sizeof settings.pass);
     }
-    if (count >= 1 && count <= 12) settings.stocks = mask;
+    if (server.hasArg("assets")) saveAssets(server.arg("assets"));
     // A city picked from the search comes with its coordinates.
     const String city = server.arg("city");
     if (!city.isEmpty() && server.hasArg("lat") && server.hasArg("lon")) {
@@ -238,15 +266,17 @@ static void serve() {
         server.on("/save", HTTP_POST, save);
         server.on("/join", HTTP_POST, join);
         server.on("/join", HTTP_GET, joinStatus);
-        server.on("/cities", HTTP_GET, [] {
-            const String query = server.arg("q");
-            if (!server.hasHeader("X-Bura") || query.isEmpty() || query.length() >= sizeof settings.city) {
-                server.send(400);
-                return;
-            }
-            String json;
-            server.send(200, "application/json", fetch::cities(query.c_str(), json) ? json : String("{\"pending\":true}"));
-        });
+        for (const char *path : {"/cities", "/assets"})
+            server.on(path, HTTP_GET, [] {
+                const String query = server.arg("q");
+                if (!server.hasHeader("X-Bura") || query.isEmpty() || query.length() >= sizeof settings.city - 1) {
+                    server.send(400);
+                    return;
+                }
+                String json;
+                const bool done = fetch::search(server.uri() == "/assets", query.c_str(), json);
+                server.send(200, "application/json", done ? json : String("{\"pending\":true}"));
+            });
         server.onNotFound([] {
             // Captive portal: phones probe random URLs to detect one.
             if (!apOpen) {
@@ -296,8 +326,6 @@ NetInfo net() {
 }
 
 void startSetup() {
-    backup = settings;
-    backupPlace = place;
     WiFi.setAutoReconnect(false);
     WiFi.disconnect();
     openAp();
@@ -306,24 +334,11 @@ void startSetup() {
     uiShow(SCR_SETUP_JOIN);
 }
 
-void cancelSetup() {
-    settings = backup;
-    place = backupPlace;
-    closeAp();
-    WiFi.setAutoReconnect(true);
-    WiFi.disconnect();
-    connect();
-    uiSetReconfiguring(false);
-    enter(State::Run);
-    uiShow(SCR_SET_CONNECTION);
-}
+// Neither of these has anything to save: Settings were stored on connecting,
+// and what a cancelled setup changed was never stored.
+void cancelSetup() { ESP.restart(); }
 
-void finishSetup() {
-    if (fetch::loaded() == 2) return uiShow(SCR_DASHBOARD);
-    stage = -1;
-    enter(State::Booting);
-    uiShow(SCR_BOOT);
-}
+void finishSetup() { ESP.restart(); }
 
 void retryConnect() {
     WiFi.disconnect();
@@ -357,7 +372,7 @@ void loop() {
     if (closeApAt && millis() > closeApAt) closeAp();
 
     const bool up = WiFi.status() == WL_CONNECTED;
-    fetch::loop(up, state == State::Run || state == State::Booting);
+    fetch::loop(up, !restartDue && (state == State::Run || state == State::Booting));
     const uint32_t waited = millis() - since;
     switch (state) {
     case State::Booting:
@@ -381,6 +396,10 @@ void loop() {
         }
         break;
     case State::Run:
+        if (restartDue) {
+            if (waited > SUMMARY_LINGER) ESP.restart();
+            break;
+        }
         // Coming from the setup summary or from the offline screen: load first.
         filled = filled || fetch::loaded() == 2;
         if (!filled && up && (uiScreen() >= SCR_DASHBOARD || uiScreen() == SCR_OFFLINE)) {
@@ -402,7 +421,7 @@ void loop() {
     case State::Connecting:
         if (up && waited > 1500 && WiFi.SSID() == settings.ssid) {
             settings.configured = true;
-            filled = false;
+            restartDue = true;
             plat::save();
             Serial.printf("page: http://%s/\n", WiFi.localIP().toString().c_str());
             plat::applyBrightness();
