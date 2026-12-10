@@ -1,4 +1,5 @@
 // Dashboard, stocks, news and weather.
+#include <math.h>
 #include <stdio.h>
 #include <time.h>
 #include "../data.h"
@@ -6,12 +7,31 @@
 
 static int width() { return (int)lv_display_get_horizontal_resolution(nullptr) - 16; }
 
-static uint32_t changeColor(int s) { return STOCKS[s].change >= 0 ? theme().up : theme().down; }
+static uint32_t changeColor(int s) {
+    return !STOCKS[s].valid ? theme().t4 : STOCKS[s].change >= 0 ? theme().up : theme().down;
+}
+
+static const char *const NONE = "\xE2\x80\x94";
+
+static void changeText(char *out, size_t n, int s) {
+    if (STOCKS[s].valid) formatPercent(out, n, STOCKS[s].change);
+    else snprintf(out, n, "%s", NONE);
+}
+
+// Centered note for a screen whose data has not arrived.
+static void waiting(lv_obj_t *parent, const char *text) {
+    lv_obj_t *c = column(parent);
+    lv_obj_set_width(c, lv_pct(100));
+    grow(c);
+    center(c);
+    label(c, text, &font_500_12, theme().t3);
+}
 
 static void priceText(char *out, size_t n, int s, bool withUnit) {
     char num[20];
-    formatNumber(num, sizeof num, inCurrency(s), STOCKS[s].decimals);
-    if (!withUnit) snprintf(out, n, "%s", num);
+    const float value = STOCKS[s].valid ? inCurrency(s, STOCKS[s].price) : NAN;
+    formatNumber(num, sizeof num, value, STOCKS[s].decimals);
+    if (!withUnit || isnan(value)) snprintf(out, n, "%s", num);
     else if (STOCKS[s].money) snprintf(out, n, "%s %s", currencySymbol(), num);
     else snprintf(out, n, "%s pts", num);
 }
@@ -27,6 +47,8 @@ static void scrolls(lv_obj_t *o) {
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(o, LV_DIR_VER);
 }
+
+static const char *loadingNews() { return tx("Loading news…", "Carregando notícias…", "Cargando noticias…"); }
 
 // ---- dashboard ----
 
@@ -84,7 +106,7 @@ static void fillTiles() {
         lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
         label(head, STOCKS[s].ticker, &font_700_10, T.t3);
         char text[24];
-        formatPercent(text, sizeof text, STOCKS[s].change);
+        changeText(text, sizeof text, s);
         label(head, text, &font_700_10, changeColor(s));
         priceText(text, sizeof text, s, false);
         label(t, text, &font_700_12, T.t1);
@@ -112,10 +134,10 @@ static void dashboard(lv_obj_t *body) {
     bigDate = label(info, "", &font_500_12, T.t3);
     dot(info, 1, 12, T.line2);
     lv_obj_t *w = row(info, 4);
-    label(w, ICON_CLOUD_SUN, &icons_14, T.acc);
+    label(w, WEATHER.valid ? weatherIcon(WEATHER.code) : ICON_CLOUD_SUN, &icons_14, T.acc);
     char temp[8];
     snprintf(temp, sizeof temp, "%d°", WEATHER.temp);
-    label(w, temp, &font_700_12, T.t1);
+    label(w, WEATHER.valid ? temp : NONE, &font_700_12, T.t1);
     onTap(info, goEvent, SCR_WEATHER);
     lv_obj_set_ext_click_area(info, 8);
     updateClock();
@@ -128,8 +150,8 @@ static void dashboard(lv_obj_t *body) {
     lv_obj_set_size(news, lv_pct(100), 28);
     lv_obj_set_style_pad_hor(news, 4, 0);
     divider(news, LV_BORDER_SIDE_TOP);
-    label(news, NEWS[0].time, &font_700_10, T.acc);
-    lv_obj_t *title = clampLabel(news, NEWS[0].title, &font_500_12, T.t1, 1);
+    if (newsCount) label(news, NEWS[0].time, &font_700_10, T.acc);
+    lv_obj_t *title = clampLabel(news, newsCount ? NEWS[0].title : loadingNews(), &font_500_12, T.t1, 1);
     grow(title);
     onTap(news, goEvent, SCR_NEWS);
     onSecond = dashboardSecond;
@@ -143,6 +165,7 @@ static void stocks(lv_obj_t *body) {
     lv_obj_set_width(list, lv_pct(100));
     grow(list);
     scrolls(list);
+    ui.list = list;
     for (int n = 0; n < followedCount(); n++) {
         const int s = followed(n);
         lv_obj_t *r = row(list, 8);
@@ -155,11 +178,9 @@ static void stocks(lv_obj_t *body) {
         label(name, STOCKS[s].ticker, &font_700_14, T.t1);
         clampLabel(name, STOCKS[s].name, &font_500_10, T.t4, 1);
 
-        float series[24];
-        fakeSeries(s * 31 + 7, 24, STOCKS[s].change >= 0, series);
         lv_obj_t *spark = chart(r, changeColor(s), 2, false);
         lv_obj_set_size(spark, 44, 16);
-        chartSet(spark, series, 24);
+        chartSet(spark, STOCKS[s].spark, STOCKS[s].sparkCount);
 
         lv_obj_t *price = column(r);
         lv_obj_set_width(price, 62);
@@ -168,7 +189,7 @@ static void stocks(lv_obj_t *body) {
         char text[24];
         priceText(text, sizeof text, s, false);
         label(price, text, &font_700_12, T.t1);
-        formatPercent(text, sizeof text, STOCKS[s].change);
+        changeText(text, sizeof text, s);
         label(price, text, &font_700_10, changeColor(s));
         onTap(r, openStock, s);
         lv_obj_add_flag(r, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
@@ -190,9 +211,8 @@ static void detail(lv_obj_t *body) {
     char text[32], change[24];
     priceText(text, sizeof text, s, true);
     label(price, text, &font_800_16, T.t1);
-    formatPercent(change, sizeof change, STOCKS[s].change);
-    static const char *const TODAY[3] = {"hoje", "today", "hoy"};
-    snprintf(text, sizeof text, "%s %s", change, TODAY[settings.lang % 3]);
+    changeText(change, sizeof change, s);
+    snprintf(text, sizeof text, "%s %s", change, tx("today", "hoje", "hoy"));
     label(price, text, &font_700_10, changeColor(s));
 
     lv_obj_t *panel = card(body);
@@ -217,16 +237,22 @@ static void detail(lv_obj_t *body) {
         }, i);
         lv_obj_set_ext_click_area(p, 4);
     }
-    static const int POINTS[4] = {40, 50, 60, 80};
-    float series[80];
-    fakeSeries(s * 7 + ui.period * 13 + 3, POINTS[ui.period], STOCKS[s].change >= 0, series);
-    lv_obj_t *c = chart(panel, changeColor(s), 2, true);
-    lv_obj_set_width(c, lv_pct(100));
-    grow(c);
-    chartSet(c, series, POINTS[ui.period]);
+    // Today's line is already here from the list; longer ranges arrive on demand.
+    const float *series = nullptr;
+    int count = 0;
+    if (HISTORY.stock == s && HISTORY.period == ui.period) series = HISTORY.values, count = HISTORY.count;
+    else if (ui.period == 0) series = STOCKS[s].spark, count = STOCKS[s].sparkCount;
+    float converted[HISTORY_POINTS];
+    for (int i = 0; i < count; i++) converted[i] = inCurrency(s, series[i]);
+    if (count < 2 || isnan(converted[0])) waiting(panel, tx("Loading chart…", "Carregando gráfico…", "Cargando gráfico…"));
+    else {
+        lv_obj_t *c = chart(panel, changeColor(s), 2, true);
+        lv_obj_set_width(c, lv_pct(100));
+        grow(c);
+        chartSet(c, converted, count);
+    }
 
-    const float p = inCurrency(s), open = p / (1 + STOCKS[s].change / 100);
-    const float values[3] = {open, (open > p ? open : p) * 1.006f, (open < p ? open : p) * 0.994f};
+    const float raw[3] = {STOCKS[s].open, STOCKS[s].high, STOCKS[s].low};
     static const char *const STATS[3][3] = {{"Abertura", "Máxima", "Mínima"}, {"Open", "High", "Low"}, {"Apertura", "Máxima", "Mínima"}};
     lv_obj_t *stats = row(body, 6);
     lv_obj_set_width(stats, lv_pct(100));
@@ -236,7 +262,7 @@ static void detail(lv_obj_t *body) {
         lv_obj_set_style_pad_hor(st, 6, 0);
         lv_obj_set_style_pad_ver(st, 4, 0);
         label(st, STATS[settings.lang % 3][i], &font_500_10, T.t4);
-        formatNumber(text, sizeof text, values[i], STOCKS[s].decimals);
+        formatNumber(text, sizeof text, STOCKS[s].valid ? inCurrency(s, raw[i]) : NAN, STOCKS[s].decimals);
         label(st, text, &font_700_12, T.t1);
     }
 }
@@ -249,7 +275,9 @@ static void news(lv_obj_t *body) {
     lv_obj_set_width(list, lv_pct(100));
     grow(list);
     scrolls(list);
-    for (int i = 0; i < NEWS_COUNT; i++) {
+    ui.list = list;
+    if (!newsCount) waiting(list, loadingNews());
+    for (int i = 0; i < newsCount; i++) {
         lv_obj_t *r = row(list, 8);
         lv_obj_set_width(r, lv_pct(100));
         lv_obj_set_style_pad_hor(r, 2, 0);
@@ -271,12 +299,13 @@ static void news(lv_obj_t *body) {
 }
 
 static void stepNews(lv_event_t *e) {
-    ui.news = (ui.news + tapArg(e) + NEWS_COUNT) % NEWS_COUNT;
+    if (newsCount) ui.news = (ui.news + tapArg(e) + newsCount) % newsCount;
     uiShow(SCR_NEWS_DETAIL);
 }
 
 static void newsDetail(lv_obj_t *body) {
     const Theme &T = theme();
+    if (ui.news >= newsCount) ui.news = 0;
     const News &n = NEWS[ui.news];
     lv_obj_t *head = row(body, 6);
     lv_obj_set_width(head, lv_pct(100));
@@ -284,9 +313,10 @@ static void newsDetail(lv_obj_t *body) {
     grow(box(head, LV_FLEX_FLOW_ROW));
     iconButton(head, ICON_CHEVRON_LEFT, 28, stepNews, -1);
     char text[48];
-    snprintf(text, sizeof text, "%d/%d", ui.news + 1, NEWS_COUNT);
+    snprintf(text, sizeof text, "%d/%d", newsCount ? ui.news + 1 : 0, newsCount);
     label(head, text, &font_700_10, T.t3);
     iconButton(head, ICON_CHEVRON_RIGHT, 28, stepNews, 1);
+    if (!newsCount) return waiting(body, loadingNews());
 
     lv_obj_t *band = column(body, 2);
     lv_obj_set_width(band, lv_pct(100));
@@ -304,11 +334,13 @@ static void newsDetail(lv_obj_t *body) {
     lv_label_set_long_mode(summary, LV_LABEL_LONG_DOT);
     lv_obj_set_height(summary, lv_pct(100));
     grow(summary);
+    if (!n.url[0]) return;
     lv_obj_t *side = column(rest, 4);
-    lv_obj_set_width(side, 60);
+    lv_obj_set_width(side, 76);
     lv_obj_set_flex_align(side, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    qrCode(side, n.url, 56);
-    lv_obj_t *hint = wrapLabel(side, tr().readPhone, &font_500_10, T.t4, 60);
+    qrCode(side, n.url, 76); // long addresses need the pixels
+    if (!portrait()) return; // no room for the caption under the code
+    lv_obj_t *hint = wrapLabel(side, tr().readPhone, &font_500_10, T.t4, 76);
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
 }
 
@@ -317,6 +349,7 @@ static void newsDetail(lv_obj_t *body) {
 static void weather(lv_obj_t *body) {
     const Theme &T = theme();
     const int l = settings.lang % 3;
+    if (!WEATHER.valid) return waiting(body, tx("Loading weather…", "Carregando o tempo…", "Cargando el tiempo…"));
     lv_obj_t *top = box(body, LV_FLEX_FLOW_ROW_WRAP, 6);
     lv_obj_set_width(top, lv_pct(100));
     const int half = portrait() ? width() : (width() - 6) / 2;
@@ -329,11 +362,11 @@ static void weather(lv_obj_t *body) {
     label(city, ICON_MAP_PIN, &icons_10, T.t3);
     label(city, settings.city, &font_700_10, T.t3);
     lv_obj_t *big = row(now, 8);
-    label(big, ICON_CLOUD_SUN, &icons_32, T.acc);
+    label(big, weatherIcon(WEATHER.code), &icons_32, T.acc);
     char text[32];
     snprintf(text, sizeof text, "%d°", WEATHER.temp);
     label(big, text, &font_800_32, T.t1);
-    label(now, WEATHER.condition[l], &font_500_12, T.t2);
+    label(now, weatherText(WEATHER.code, l), &font_500_12, T.t2);
 
     lv_obj_t *more = card(top);
     lv_obj_set_width(more, half);
@@ -361,13 +394,16 @@ static void weather(lv_obj_t *body) {
     lv_obj_set_width(days, lv_pct(100));
     grow(days);
     lv_obj_set_style_max_height(days, 96, 0);
-    for (const Forecast &f : FORECAST) {
+    static const char *const DAYS[3][7] = {{"Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"},
+                                            {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
+                                            {"Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"}};
+    for (const Forecast &f : WEATHER.days) {
         lv_obj_t *d = card(days);
         lv_obj_set_height(d, lv_pct(100));
         grow(d);
         center(d);
-        label(d, f.day[l], &font_700_10, T.t3);
-        label(d, f.icon, &icons_16, f.rain ? T.info : T.acc);
+        label(d, DAYS[l][f.weekday % 7], &font_700_10, T.t3);
+        label(d, weatherIcon(f.code), &icons_16, weatherIsWet(f.code) ? T.info : T.acc);
         snprintf(text, sizeof text, "%d°", f.max);
         label(d, text, &font_700_12, T.t1);
         snprintf(text, sizeof text, "%d°", f.min);

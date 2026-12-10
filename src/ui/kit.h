@@ -71,7 +71,6 @@ lv_obj_t *qrCode(lv_obj_t *parent, const char *text, int size); // white tile wi
 // Line chart. baseline draws a dashed line at the first value.
 lv_obj_t *chart(lv_obj_t *parent, uint32_t color, int lineWidth, bool baseline);
 void chartSet(lv_obj_t *c, const float *values, int count);
-void fakeSeries(int seed, int count, bool up, float *out);
 
 lv_obj_t *owl(lv_obj_t *parent, int scale, bool animated);
 

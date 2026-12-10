@@ -1,4 +1,5 @@
 #include "net.h"
+#include "fetch.h"
 #include <Arduino.h>
 #include <DNSServer.h>
 #include <WebServer.h>
@@ -260,6 +261,7 @@ void retryConnect() {
 namespace net {
 
 void begin() {
+    fetch::begin();
     WiFi.persistent(false); // credentials live in Settings
     WiFi.mode(WIFI_STA);
     if (!settings.configured) {
@@ -277,6 +279,7 @@ void loop() {
     if (closeApAt && millis() > closeApAt) closeAp();
 
     const bool up = WiFi.status() == WL_CONNECTED;
+    fetch::loop(up && state == State::Run);
     const uint32_t waited = millis() - since;
     static int stage = 0;
 

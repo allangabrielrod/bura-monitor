@@ -1,43 +1,59 @@
 #include "data.h"
 #include "ui/icons.h"
 
-const Stock STOCKS[STOCK_COUNT] = {
-    {"PETR4", "Petrobras PN", 38.42f, 1.24f, 2, true},
-    {"VALE3", "Vale ON", 61.05f, -0.87f, 2, true},
-    {"ITUB4", "Itaú Unibanco PN", 35.90f, 0.32f, 2, true},
-    {"IBOV", "Ibovespa", 128455, 0.58f, 0, false},
-    {"BBAS3", "Banco do Brasil ON", 27.64f, -1.10f, 2, true},
-    {"WEGE3", "WEG ON", 52.18f, 2.05f, 2, true},
-    {"USD", "US Dollar", 5.42f, -0.21f, 2, true},
-    {"BTC", "Bitcoin", 358200, 1.80f, 0, true},
-    {"MGLU3", "Magazine Luiza ON", 9.87f, -2.30f, 2, true},
-    {"ABEV3", "Ambev ON", 11.42f, 0.15f, 2, true},
+#define EMPTY false, 0, 0, 0, 0, 0, {}, 0
+Stock STOCKS[STOCK_COUNT] = {
+    {"PETR4", "Petrobras PN", "PETR4.SA", 2, true, EMPTY},
+    {"VALE3", "Vale ON", "VALE3.SA", 2, true, EMPTY},
+    {"ITUB4", "Itaú Unibanco PN", "ITUB4.SA", 2, true, EMPTY},
+    {"IBOV", "Ibovespa", "%5EBVSP", 0, false, EMPTY},
+    {"BBAS3", "Banco do Brasil ON", "BBAS3.SA", 2, true, EMPTY},
+    {"WEGE3", "WEG ON", "WEGE3.SA", 2, true, EMPTY},
+    {"USD", "US Dollar", "BRL=X", 2, true, EMPTY},
+    {"BTC", "Bitcoin", "BTC-USD", 0, true, EMPTY}, // quoted in dollars, converted
+    {"MGLU3", "Magazine Luiza ON", "MGLU3.SA", 2, true, EMPTY},
+    {"ABEV3", "Ambev ON", "ABEV3.SA", 2, true, EMPTY},
 };
 
-#define URL "https://www.infomoney.com.br/mercados/"
-const News NEWS[NEWS_COUNT] = {
-    {"14:20", "InfoMoney", "Ibovespa climbs, led by Petrobras and banks",
-     "The index is up 0.58% in mid-afternoon, close to 128 thousand points. Petrobras rises with oil prices abroad, and the large banks follow after better-than-expected results.", URL},
-    {"13:55", "Valor", "Dollar slips to R$ 5.42 as foreign capital flows in",
-     "The US currency is down 0.21% against the real. Traders point to foreign money moving into stocks and expectations of stable interest rates in Brazil.", URL},
-    {"13:10", "Exame", "Vale announces a new share buyback program",
-     "The miner may buy back up to 150 million shares over the next 18 months. The stock is down 0.87% on a day of falling iron ore prices in China.", URL},
-    {"12:40", "Estadão", "Market expects the Selic rate to hold at the year's last meeting",
-     "Most economists surveyed expect rates to stay put at next week's decision. The focus is on the statement and any signals about the first half.", URL},
-    {"11:58", "InfoMoney", "WEG expands plant and raises its 2027 revenue forecast",
-     "The motor maker will invest in expanding its Jaraguá do Sul unit. The shares are up 2.05% and lead the gains on the index.", URL},
-    {"11:15", "Reuters", "Brent crude trades higher abroad",
-     "The barrel is up more than 1% on signs of tighter supply. The rise helps the oil companies listed in Brazil.", URL},
-    {"10:30", "Folha", "Retail has its best November since 2021, survey says",
-     "Store sales grew on Black Friday and cheaper credit. Electronics retailers did best.", URL},
-};
+News *const NEWS = new News[NEWS_COUNT]();
+int newsCount = 0;
+Weather WEATHER;
+Rates RATES;
+History HISTORY = {-1, 0, 0, {}};
 
-const Forecast FORECAST[FORECAST_COUNT] = {
-    {{"Sáb", "Sat", "Sáb"}, ICON_SUN, false, 31, 20},
-    {{"Dom", "Sun", "Dom"}, ICON_CLOUD_RAIN, true, 24, 18},
-    {{"Seg", "Mon", "Lun"}, ICON_CLOUD_SUN, false, 26, 18},
-    {{"Ter", "Tue", "Mar"}, ICON_CLOUD_SUN, false, 28, 19},
-    {{"Qua", "Wed", "Mié"}, ICON_CLOUD_DRIZZLE, true, 25, 19},
-};
+static int weatherGroup(int code) {
+    if (code <= 1) return 0;                                    // clear
+    if (code == 2) return 1;                                    // partly cloudy
+    if (code == 3) return 2;                                    // overcast
+    if (code <= 48) return 3;                                   // fog
+    if (code <= 57) return 4;                                   // drizzle
+    if (code <= 67) return 5;                                   // rain
+    if (code <= 77) return 6;                                   // snow
+    if (code <= 82) return 7;                                   // showers
+    if (code <= 86) return 6;
+    return 8; // thunderstorm
+}
 
-const Weather WEATHER = {{"Parcialmente nublado", "Partly cloudy", "Parcialmente nublado"}, 27, 30, 19, 29, 68, 40};
+const char *weatherText(int code, int lang) {
+    static const char *const TEXT[9][3] = {
+        {"Céu limpo", "Clear", "Despejado"},
+        {"Parcialmente nublado", "Partly cloudy", "Parcialmente nublado"},
+        {"Nublado", "Overcast", "Nublado"},
+        {"Neblina", "Fog", "Niebla"},
+        {"Garoa", "Drizzle", "Llovizna"},
+        {"Chuva", "Rain", "Lluvia"},
+        {"Neve", "Snow", "Nieve"},
+        {"Pancadas de chuva", "Showers", "Chubascos"},
+        {"Trovoadas", "Thunderstorm", "Tormenta"},
+    };
+    return TEXT[weatherGroup(code)][lang % 3];
+}
+
+const char *weatherIcon(int code) {
+    static const char *const ICONS[9] = {ICON_SUN,        ICON_CLOUD_SUN,    ICON_CLOUD_SUN,
+                                         ICON_CLOUD_SUN,  ICON_CLOUD_DRIZZLE, ICON_CLOUD_RAIN,
+                                         ICON_CLOUD_RAIN, ICON_CLOUD_RAIN,    ICON_CLOUD_RAIN};
+    return ICONS[weatherGroup(code)];
+}
+
+bool weatherIsWet(int code) { return weatherGroup(code) >= 4; }

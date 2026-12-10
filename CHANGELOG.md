@@ -6,7 +6,7 @@ Notable changes to Bura Monitor. The format follows [Keep a Changelog](https://k
 
 ### Added
 
-- Firmware for the ESP32-2432S028R: dashboard, stocks with charts, news with QR links, weather and settings, using sample data.
+- Firmware for the ESP32-2432S028R: dashboard, stocks with charts, news with QR links, weather and settings.
 - Setup from a phone through a captive portal, and a settings page on the home network.
 - On-screen touch calibration at first boot.
 - Nine themes, three currencies, landscape and portrait.
@@ -16,3 +16,4 @@ Notable changes to Bura Monitor. The format follows [Keep a Changelog](https://k
 - MIT license and third-party notices.
 - README with an animated logo and install instructions, plus `SPEC.md` and `CLAUDE.md`.
 - Animated owl in the top bar.
+- Live quotes, charts and exchange rates from Yahoo Finance, weather from Open-Meteo and news from RSS feeds, replacing the sample data.

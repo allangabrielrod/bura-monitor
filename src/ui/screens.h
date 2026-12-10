@@ -13,6 +13,7 @@ struct UiState {
     int period = 0; // 1D 5D 1M 1A
     int news = 0;
     int tileOffset = 0;
+    lv_obj_t *list = nullptr; // scrollable list, whose position redraws keep
 };
 extern UiState ui;
 
@@ -27,5 +28,6 @@ void changed();                    // save settings and rebuild
 // Number of followed stocks and the STOCKS index of the n-th one.
 int followedCount();
 int followed(int n);
-float inCurrency(int stock);
+// A BRL amount of that stock in the chosen currency; NAN without a rate.
+float inCurrency(int stock, float value);
 const char *currencySymbol();

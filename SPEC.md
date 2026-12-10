@@ -51,6 +51,22 @@ Reopening setup keeps the settings, and *Cancel* restores the previous connectio
 - The owl blinks, looks around and has a price spike running along its perch, in the top bar and on the boot, language and connecting screens.
 - Every screen works in landscape and portrait.
 
+## Data
+
+All over HTTPS with certificate checks, without accounts or keys.
+
+| Data | Source | Refreshed |
+|---|---|---|
+| Quotes, charts, USD and EUR rates | Yahoo Finance (unofficial) | At the chosen interval; charts when opened |
+| Weather and the city's position | Open-Meteo | Every 30 min |
+| News in Portuguese | InfoMoney, Money Times, Exame | Every 15 min |
+| News in English | BBC Business, CNBC, MarketWatch | Every 15 min |
+| News in Spanish | Cinco Días, El País Economía, BBC Mundo | Every 15 min |
+
+- News is the seven newest stories, at most four from each source.
+- Changing the language or city refetches at once. A failed request is retried after a minute.
+- Values not yet received show as a dash, and screens say they are loading.
+
 ## Phone page on the home network
 
 Once connected, the device serves the same page at its own address to edit stocks, city and preferences. Wi-Fi is changed only through setup.
@@ -72,12 +88,10 @@ Once connected, the device serves the same page at its own address to edit stock
 ## Limits
 
 - Between 1 and 12 followed stocks, from a fixed list of 10.
+- Data is kept in memory only, so after a restart without internet there is nothing to show.
 
 ## Not implemented
 
-- Live quotes, news and weather. All values are samples from `src/data.cpp`, and chart lines are made up from a seed.
-- The refresh interval and city are saved but do not fetch anything.
-- Exchange rates are fixed.
-- The time zone is fixed to Brasília.
-- Sample headlines are in English only.
+- Choosing stocks outside the fixed list.
+- Time zones other than Brasília.
 - Firmware updates over the air.

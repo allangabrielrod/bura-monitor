@@ -5,6 +5,8 @@
 #include <unity.h>
 #include "app.h"
 #include "data.h"
+#include "feed.h"
+#include "../../tools/sim/sample.h"
 #include "ui/screens.h"
 
 Settings settings;
@@ -48,6 +50,7 @@ static size_t heapUsed() {
 
 void setUp() {
     settings = Settings();
+    loadSample();
     saves = 0;
     lv_display_set_resolution(display, 320, 240);
 }
@@ -109,8 +112,92 @@ static void test_followed_stocks_come_from_the_mask() {
 static void test_currency_converts_money_but_not_index_points() {
     settings.currency = 1;
     TEST_ASSERT_EQUAL_STRING("US$", currencySymbol());
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, STOCKS[0].price / 5.42f, inCurrency(0));
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, STOCKS[3].price, inCurrency(3)); // IBOV
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, STOCKS[0].price / 5.42f, inCurrency(0, STOCKS[0].price));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, STOCKS[3].price, inCurrency(3, STOCKS[3].price)); // IBOV
+}
+
+static void test_unknown_values_show_a_dash() {
+    RATES = {};
+    settings.currency = 2;
+    char out[24];
+    formatNumber(out, sizeof out, inCurrency(0, 10), 2);
+    TEST_ASSERT_EQUAL_STRING("\xE2\x80\x94", out);
+}
+
+static void test_screens_work_before_any_data_arrives() {
+    for (Stock &s : STOCKS) s.valid = false, s.sparkCount = 0;
+    newsCount = 0;
+    WEATHER.valid = false;
+    RATES = {};
+    HISTORY.stock = -1;
+    for (int s = SCR_DASHBOARD; s <= SCR_WEATHER; s++) {
+        show((Screen)s);
+        TEST_ASSERT_EQUAL_INT(s, uiScreen());
+    }
+}
+
+// ---- sources ----
+
+static void test_quote_skips_gaps() {
+    JsonDocument doc;
+    deserializeJson(doc, R"({"chart":{"result":[{"meta":{"regularMarketPrice":11,"chartPreviousClose":10},
+        "indicators":{"quote":[{"open":[null,10.5],"close":[10,null,10.5,11]}]}}]}})");
+    static Quote q;
+    TEST_ASSERT_TRUE(parseQuote(doc.as<JsonVariantConst>(), q));
+    TEST_ASSERT_EQUAL_INT(3, q.count);
+    TEST_ASSERT_EQUAL_FLOAT(10.5f, q.open);
+    TEST_ASSERT_EQUAL_FLOAT(11, q.high); // falls back to the price
+    deserializeJson(doc, R"({"chart":{"result":null}})");
+    TEST_ASSERT_FALSE(parseQuote(doc.as<JsonVariantConst>(), q));
+}
+
+static void test_weather_reads_the_next_days() {
+    JsonDocument doc;
+    deserializeJson(doc, R"({"current":{"temperature_2m":26.6,"weather_code":2},
+        "daily":{"time":["2026-12-10","2026-12-11","2026-12-12","2026-12-13","2026-12-14","2026-12-15"],
+        "temperature_2m_max":[30,31,32,33,34,35],"temperature_2m_min":[1,2,3,4,5,6],"weather_code":[0,61,0,0,0,0]}})");
+    Weather w;
+    TEST_ASSERT_TRUE(parseWeather(doc.as<JsonVariantConst>(), w));
+    TEST_ASSERT_EQUAL_INT(27, w.temp);
+    TEST_ASSERT_EQUAL_INT(5, w.days[0].weekday); // Friday
+    TEST_ASSERT_TRUE(weatherIsWet(w.days[0].code));
+}
+
+static void test_feed_text_becomes_plain() {
+    char out[64];
+    const char *html = "<![CDATA[<p>Time&#x2019;s &amp; \xE2\x80\x9Cnews\xE2\x80\x9D</p>\n \xF0\x9F\x98\x80]]>";
+    plainText(html, strlen(html), out, sizeof out);
+    TEST_ASSERT_EQUAL_STRING("Time's & \"news\"", out);
+    const char *escaped = "&lt;p&gt;Caf\xC3\xA9&lt;/p&gt;";
+    plainText(escaped, strlen(escaped), out, sizeof out);
+    TEST_ASSERT_EQUAL_STRING("Caf\xC3\xA9", out);
+    char small[8];
+    plainText("abcdefghij", 10, small, sizeof small);
+    TEST_ASSERT_EQUAL_STRING("abcd\xE2\x80\xA6", small);
+}
+
+static void test_dates_in_both_formats() {
+    TEST_ASSERT_EQUAL_INT64(0, parseDate("soon"));
+    const time_t utc = parseDate("Thu, 10 Dec 2026 19:30:00 GMT");
+    TEST_ASSERT_EQUAL_INT64(utc, parseDate("Thu, 10 Dec 2026 16:30:00 -0300"));
+    TEST_ASSERT_EQUAL_INT64(utc, parseDate("2026-12-10T16:30:00"));
+}
+
+static void test_feed_items_are_split_and_sorted() {
+    const char *xml = "<rss><items/><item><title>Old</title><link>https://a.example/x?utm=1</link>"
+                      "<pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate></item>"
+                      "<item rdf:about=\"b\"><title><![CDATA[New]]></title><link>javascript:alert(1)</link>"
+                      "<pubDate>Thu, 10 Dec 2026 11:00:00 GMT</pubDate></item></rss>";
+    static ItemReader reader;
+    static News list[NEWS_COUNT], story;
+    int count = 0;
+    reader.reset();
+    for (const char *p = xml; *p; p++)
+        if (reader.feed(*p) && parseItem(reader.item(), "Test", story)) addNews(list, count, story);
+    TEST_ASSERT_EQUAL_INT(2, count);
+    TEST_ASSERT_EQUAL_STRING("New", list[0].title);
+    TEST_ASSERT_EQUAL_STRING("", list[0].url); // only web addresses become QR codes
+    TEST_ASSERT_EQUAL_STRING("https://a.example/x", list[1].url);
 }
 
 // ---- screens ----
@@ -182,6 +269,13 @@ int main() {
     RUN_TEST(test_english_is_the_default_language);
     RUN_TEST(test_followed_stocks_come_from_the_mask);
     RUN_TEST(test_currency_converts_money_but_not_index_points);
+    RUN_TEST(test_unknown_values_show_a_dash);
+    RUN_TEST(test_screens_work_before_any_data_arrives);
+    RUN_TEST(test_quote_skips_gaps);
+    RUN_TEST(test_weather_reads_the_next_days);
+    RUN_TEST(test_feed_text_becomes_plain);
+    RUN_TEST(test_dates_in_both_formats);
+    RUN_TEST(test_feed_items_are_split_and_sorted);
     RUN_TEST(test_every_screen_fits_the_device_heap);
     RUN_TEST(test_changing_screens_does_not_leak);
     RUN_TEST(test_top_bar_tabs_navigate);
