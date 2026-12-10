@@ -129,7 +129,7 @@ static void fillHeadline() {
     lv_point_t size;
     lv_text_get_size(&size, text, &font_500_12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
     const bool scrolls = size.x > width() - 46; // beside the time
-    headlineLeft = scrolls ? size.x / 20 + 3 : 8;
+    headlineLeft = scrolls ? size.x / 20 + 4 : 8; // pause, full turn, margin
 }
 
 static void fillWeather() {
