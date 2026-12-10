@@ -241,6 +241,7 @@ struct Due {
 
 bool busy = false;
 Due ratesDue, quoteDue[STOCK_COUNT], newsDue, weatherDue, historyDue;
+int dirty = 0; // DATA_ bits not yet on screen
 int historyStock = -1, historyPeriod = -1;
 // What the data on screen was fetched for.
 int lang = -1, topics = -1;
@@ -317,55 +318,10 @@ void send(Kind kind) {
     busy = xQueueSend(requests, &j, 0) == pdTRUE;
 }
 
-} // namespace
-
-namespace fetch {
-
-void begin() {
-    job = new Job();
-    requests = xQueueCreate(1, sizeof(Job *));
-    results = xQueueCreate(1, sizeof(Job *));
-    // TLS needs a deep stack. Core 0, away from the UI loop.
-    xTaskCreatePinnedToCore(task, "fetch", 12288, nullptr, 1, nullptr, 0);
-}
-
-void loop(bool online) {
-    // Batches the redraws: while quotes arrive one by one, the screen waits.
-    static bool dirty = false;
-    static uint32_t drawn = 0;
-    Job *done;
-    if (busy && xQueueReceive(results, &done, 0) == pdTRUE) {
-        busy = false;
-        dirty |= apply();
-    }
-
-    // A changed setting makes its data stale at once.
-    if (lang != settings.lang) {
-        lang = settings.lang;
-        newsCount = 0;
-        newsDue.at = 0;
-        dirty = true;
-    }
-    if (topics != topicMask(settings.topics)) {
-        topics = topicMask(settings.topics);
-        newsCount = 0;
-        newsDue.at = 0;
-        dirty = true;
-    }
-    if (strcmp(city, settings.city)) {
-        strlcpy(city, settings.city, sizeof city);
-        WEATHER.valid = false;
-        weatherDue.at = 0;
-        dirty = true;
-    }
-    if (dirty && (!busy || millis() - drawn > 3000)) {
-        dirty = false;
-        drawn = millis();
-        uiDataChanged();
-    }
-
+// Sends whatever is due, if anything.
+void request(bool online) {
     // Certificates cannot be checked before the clock is set.
-    if (busy || !online || time(nullptr) < 1700000000) return;
+    if (!online || time(nullptr) < 1700000000) return;
 
     int stock, period;
     if (uiDetail(&stock, &period)) {
@@ -396,6 +352,55 @@ void loop(bool online) {
         job->news = new (std::nothrow) News[NEWS_COUNT]();
         if (!job->news) return newsDue.in(RETRY);
         return send(NEWS_JOB);
+    }
+}
+
+} // namespace
+
+namespace fetch {
+
+void begin() {
+    job = new Job();
+    requests = xQueueCreate(1, sizeof(Job *));
+    results = xQueueCreate(1, sizeof(Job *));
+    // TLS needs a deep stack. Core 0, away from the UI loop.
+    xTaskCreatePinnedToCore(task, "fetch", 12288, nullptr, 1, nullptr, 0);
+}
+
+void loop(bool online) {
+    static const int SHOWS[] = {DATA_QUOTES, DATA_QUOTES, DATA_QUOTES, DATA_WEATHER, DATA_NEWS}; // by Kind
+    static uint32_t drawn = 0;
+    bool urgent = false; // someone is waiting for it
+    Job *done;
+    if (busy && xQueueReceive(results, &done, 0) == pdTRUE) {
+        busy = false;
+        const Kind kind = done->kind;
+        if (apply()) dirty |= SHOWS[kind];
+        urgent = kind == HISTORY_JOB;
+    }
+
+    // A changed setting makes its data stale at once.
+    if (lang != settings.lang || topics != topicMask(settings.topics)) {
+        lang = settings.lang;
+        topics = topicMask(settings.topics);
+        newsCount = 0;
+        newsDue.at = 0;
+        dirty |= DATA_NEWS;
+    }
+    if (strcmp(city, settings.city)) {
+        strlcpy(city, settings.city, sizeof city);
+        WEATHER.valid = false;
+        weatherDue.at = 0;
+        dirty |= DATA_WEATHER;
+    }
+
+    if (!busy) request(online);
+
+    // One redraw for a whole round of requests, not one for each.
+    if (dirty && (!busy || urgent || millis() - drawn > 10000)) {
+        uiDataChanged(dirty);
+        dirty = 0;
+        drawn = millis();
     }
 }
 

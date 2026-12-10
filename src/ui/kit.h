@@ -61,6 +61,8 @@ inline int tapArg(lv_event_t *e) { return (int)(intptr_t)lv_event_get_user_data(
 
 lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);
 lv_obj_t *clampLabel(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color, int lines);
+// One line that scrolls round and round when the text does not fit.
+lv_obj_t *marquee(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);
 lv_obj_t *wrapLabel(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color, int width);
 lv_obj_t *button(lv_obj_t *parent, const char *text, bool primary, int height, lv_event_cb_t cb, int arg = 0);
 lv_obj_t *iconButton(lv_obj_t *parent, const char *icon, int size, lv_event_cb_t cb, int arg = 0);

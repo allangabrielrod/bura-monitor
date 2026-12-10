@@ -13,12 +13,15 @@ struct UiState {
     int period = 0; // 1D 5D 1M 1A
     int news = 0;
     int tileOffset = 0;
+    int headline = 0; // NEWS index on the dashboard
     lv_obj_t *list = nullptr; // scrollable list, whose position redraws keep
 };
 extern UiState ui;
 
 // Per-second hook for the current screen (cleared on every rebuild).
 extern void (*onSecond)();
+// Updates the current screen in place when data arrives; without it, rebuilt.
+extern void (*onData)();
 
 void buildSetup(lv_obj_t *root);   // setup, boot and offline screens (full height)
 void buildContent(lv_obj_t *body); // screens that sit under the top bar

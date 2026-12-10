@@ -23,7 +23,7 @@ inline void loadSample() {
     HISTORY = {-1, 0, 0, {}};
 
     static const char *const TITLES[NEWS_COUNT] = {
-        "Ibovespa climbs, led by Petrobras and banks", "Dollar slips as foreign capital flows in",
+        "Ibovespa climbs to a record high, led by Petrobras and the large banks after results", "Dollar slips as foreign capital flows in",
         "Vale announces a new share buyback program", "Market expects rates to hold at the last meeting",
         "WEG expands plant and raises its revenue forecast", "Brent crude trades higher abroad",
         "Retail has its best November since 2021"};
@@ -36,7 +36,8 @@ inline void loadSample() {
         snprintf(n.title, sizeof n.title, "%s", TITLES[i]);
         snprintf(n.summary, sizeof n.summary,
                  "The index is up in mid-afternoon. Petrobras rises with oil prices abroad, and the large banks "
-                 "follow after better-than-expected results.");
+                 "follow after better-than-expected results. Traders point to foreign money moving into stocks and to "
+                 "expectations of stable interest rates in Brazil over the first half of next year.");
         snprintf(n.url, sizeof n.url, "https://www.example.com/markets/a-fairly-long-article-address-%d", i);
     }
     WEATHER = {true, 2, 27, 30, 19, 29, 68, 40,

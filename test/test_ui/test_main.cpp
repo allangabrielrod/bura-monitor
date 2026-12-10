@@ -136,6 +136,25 @@ static void test_screens_work_before_any_data_arrives() {
     }
 }
 
+static void test_long_news_keeps_the_qr_code_whole() {
+    memset(NEWS[0].title, 'W', sizeof NEWS[0].title - 1);
+    for (size_t i = 0; i + 1 < sizeof NEWS[0].summary; i++) NEWS[0].summary[i] = i % 6 == 5 ? ' ' : 'w';
+    for (int portrait = 0; portrait < 2; portrait++) {
+        lv_display_set_resolution(display, portrait ? 240 : 320, portrait ? 320 : 240);
+        show(SCR_NEWS_DETAIL);
+        lv_obj_t *body = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), -1);
+        lv_obj_t *rest = lv_obj_get_child(body, -1), *side = lv_obj_get_child(rest, -1);
+        lv_obj_t *code = lv_obj_get_child(side, 0);
+        lv_area_t a;
+        lv_obj_get_coords(code, &a);
+        TEST_ASSERT_EQUAL_INT(76, lv_area_get_height(&a));
+        TEST_ASSERT_LESS_THAN(lv_display_get_vertical_resolution(display), a.y2);
+        lv_area_t r;
+        lv_obj_get_coords(rest, &r);
+        TEST_ASSERT_LESS_OR_EQUAL(r.y2, a.y2);
+    }
+}
+
 // ---- sources ----
 
 static void test_quote_skips_gaps() {
@@ -275,6 +294,40 @@ static void test_top_bar_tabs_navigate() {
     }
 }
 
+static void test_home_headline_cycles_and_opens_the_story_shown() {
+    ui.headline = 0;
+    show(SCR_DASHBOARD);
+    run(60000);
+    TEST_ASSERT_NOT_EQUAL(0, ui.headline);
+    lv_obj_t *body = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), -1);
+    const int shown = ui.headline;
+    lv_obj_send_event(lv_obj_get_child(body, -1), LV_EVENT_CLICKED, nullptr);
+    run(50);
+    TEST_ASSERT_EQUAL_INT(SCR_NEWS_DETAIL, uiScreen());
+    TEST_ASSERT_EQUAL_INT(shown, ui.news);
+}
+
+static void test_new_quotes_do_not_restart_the_headline() {
+    show(SCR_DASHBOARD);
+    lv_obj_t *body = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), -1);
+    lv_obj_t *row = lv_obj_get_child(body, -1), *title = lv_obj_get_child(row, -1);
+    uiDataChanged(DATA_QUOTES | DATA_NEWS); // same stories
+    run(50);
+    TEST_ASSERT_EQUAL_PTR(title, lv_obj_get_child(row, -1));
+    snprintf(NEWS[ui.headline].title, sizeof NEWS[0].title, "Another story");
+    uiDataChanged(DATA_NEWS);
+    run(50);
+    TEST_ASSERT_EQUAL_STRING("Another story", lv_label_get_text(lv_obj_get_child(row, -1)));
+}
+
+static void test_quotes_leave_an_open_story_alone() {
+    show(SCR_NEWS_DETAIL);
+    lv_obj_t *root = lv_obj_get_child(lv_screen_active(), 0);
+    uiDataChanged(DATA_QUOTES | DATA_WEATHER);
+    run(50);
+    TEST_ASSERT_EQUAL_PTR(root, lv_obj_get_child(lv_screen_active(), 0));
+}
+
 static void test_losing_the_network_shows_the_offline_screen() {
     show(SCR_STOCKS);
     uiSetOnline(false);
@@ -311,9 +364,13 @@ int main() {
     RUN_TEST(test_long_items_keep_their_end);
     RUN_TEST(test_categories_take_turns);
     RUN_TEST(test_some_category_is_always_selected);
+    RUN_TEST(test_long_news_keeps_the_qr_code_whole);
     RUN_TEST(test_every_screen_fits_the_device_heap);
     RUN_TEST(test_changing_screens_does_not_leak);
     RUN_TEST(test_top_bar_tabs_navigate);
+    RUN_TEST(test_home_headline_cycles_and_opens_the_story_shown);
+    RUN_TEST(test_new_quotes_do_not_restart_the_headline);
+    RUN_TEST(test_quotes_leave_an_open_story_alone);
     RUN_TEST(test_losing_the_network_shows_the_offline_screen);
     return UNITY_END();
 }

@@ -15,7 +15,8 @@ void uiBegin();
 void uiShow(Screen s); // safe to call from event callbacks
 Screen uiScreen();
 void uiSetOnline(bool online);
-void uiDataChanged();                  // redraws the screen if it shows fetched data
+enum { DATA_QUOTES = 1, DATA_WEATHER = 2, DATA_NEWS = 4 };
+void uiDataChanged(int what);          // updates the screen if it shows any of that
 bool uiDetail(int *stock, int *period); // true while a stock chart is shown
 void uiSetReconfiguring(bool on);    // setup was reopened on a configured device
 void uiSetPortalStep(int step);      // 0 wifi, 1 stocks, 2 city, 3 preferences

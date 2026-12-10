@@ -27,7 +27,7 @@ A top bar with the owl, the time (except on the dashboard) and five tabs:
 
 | Tab | Contents |
 |---|---|
-| Dashboard | Large clock, date, temperature, price tiles that rotate every 4 seconds, top headline |
+| Dashboard | Large clock, date, temperature, price tiles that rotate every 4 seconds, headlines that take turns and open on touch |
 | Stocks | Followed stocks with sparklines; each opens a chart (1D, 5D, 1M, 1A) with open, high and low |
 | News | Headlines; each opens a summary with a QR code to the article, with previous and next |
 | Weather | Current conditions and a five-day forecast |

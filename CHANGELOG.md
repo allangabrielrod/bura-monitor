@@ -18,3 +18,5 @@ Notable changes to Bura Monitor. The format follows [Keep a Changelog](https://k
 - Animated owl in the top bar.
 - Live quotes, charts and exchange rates from Yahoo Finance, weather from Open-Meteo and news from RSS feeds, replacing the sample data.
 - News categories, chosen on the phone page.
+- The dashboard headline cycles through the news and opens the story shown.
+- Long headlines scroll on the dashboard and news screen, and long summaries are trimmed so the QR code stays whole.

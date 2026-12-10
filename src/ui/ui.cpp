@@ -7,6 +7,7 @@
 
 UiState ui;
 void (*onSecond)() = nullptr;
+void (*onData)() = nullptr;
 
 static lv_obj_t *clockLabel = nullptr;
 static bool pending = false;
@@ -105,6 +106,7 @@ static void topBar(lv_obj_t *root) {
 static void rebuild(void *) {
     pending = false;
     onSecond = nullptr;
+    onData = nullptr;
     clockLabel = nullptr;
     const Theme &T = theme();
     lv_obj_t *scr = lv_screen_active();
@@ -157,8 +159,21 @@ void uiSetOnline(bool online) {
     else if (online && ui.screen == SCR_OFFLINE) uiShow(SCR_DASHBOARD);
 }
 
-void uiDataChanged() {
-    if (ui.screen >= SCR_DASHBOARD && ui.screen <= SCR_WEATHER) uiShow(ui.screen);
+void uiDataChanged(int what) {
+    int shown = 0;
+    switch (ui.screen) {
+    case SCR_DASHBOARD: shown = DATA_QUOTES | DATA_WEATHER | DATA_NEWS; break;
+    case SCR_STOCKS:
+    case SCR_DETAIL: shown = DATA_QUOTES; break;
+    case SCR_NEWS:
+    case SCR_NEWS_DETAIL: shown = DATA_NEWS; break;
+    case SCR_WEATHER: shown = DATA_WEATHER; break;
+    default: break;
+    }
+    // A rebuild restarts scrolling text and can swallow a tap: only when needed.
+    if (!(what & shown) || pending) return;
+    if (onData) onData();
+    else uiShow(ui.screen);
 }
 
 bool uiDetail(int *stock, int *period) {
