@@ -21,6 +21,15 @@ Weather WEATHER;
 Rates RATES;
 History HISTORY = {-1, 0, 0, {}};
 
+const char *topicName(int topic, int lang) {
+    static const char *const NAMES[TOPIC_COUNT][3] = {{"Finanças", "Finance", "Finanzas"},
+                                                      {"Política", "Politics", "Política"},
+                                                      {"Tecnologia", "Technology", "Tecnología"},
+                                                      {"Esportes", "Sports", "Deportes"},
+                                                      {"Entretenimento", "Entertainment", "Entretenimiento"}};
+    return NAMES[topic % TOPIC_COUNT][lang % 3];
+}
+
 static int weatherGroup(int code) {
     if (code <= 1) return 0;                                    // clear
     if (code == 2) return 1;                                    // partly cloudy

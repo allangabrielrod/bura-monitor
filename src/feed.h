@@ -31,17 +31,24 @@ bool parseItem(const char *item, const char *source, News &out);
 // Puts a story into a newest-first list of at most NEWS_COUNT.
 void addNews(News *list, int &count, const News &story);
 
-// Splits a feed that arrives in pieces into items, keeping the start of each.
+// Places the stories of the `slot`-th of `topics` categories into every
+// topics-th position, so that each category gets its share of the list.
+void interleave(News *list, const News *stories, int count, int slot, int topics);
+// Closes the gaps left by categories that had too few stories.
+int compact(News *list);
+
+// Splits a feed that arrives in pieces into items, keeping the start of each
+// and, if it is long, the end: some feeds put the date last.
 class ItemReader {
 public:
-    static constexpr size_t SIZE = 6144;
+    static constexpr size_t HEAD = 5120, TAIL = 1024, SIZE = HEAD + TAIL;
     // True when a byte completes an item, which is then in item().
     bool feed(char c);
     const char *item() const { return buffer; }
-    void reset() { length = 0, matched = 0, inside = false; }
+    void reset() { length = 0, dropped = 0, matched = 0, inside = false; }
 
 private:
-    char buffer[SIZE + 1];
-    size_t length = 0, matched = 0;
+    char buffer[SIZE + 1], tail[TAIL]; // tail is a ring
+    size_t length = 0, dropped = 0, matched = 0;
     bool inside = false;
 };

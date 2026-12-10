@@ -1,6 +1,7 @@
 // Dashboard, stocks, news and weather.
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include "../data.h"
 #include "screens.h"
@@ -52,7 +53,9 @@ static const char *loadingNews() { return tx("Loading news…", "Carregando not�
 
 // ---- dashboard ----
 
-static lv_obj_t *bigClock, *bigDate, *tiles;
+static lv_obj_t *bigClock, *bigDate, *tiles, *headline, *skyIcon, *skyTemp;
+static char headlineShown[sizeof News::title];
+static int headlineLeft; // seconds until the next story
 
 static void dateText(char *out, size_t n) {
     static const char *const DAYS[3][7] = {
@@ -114,8 +117,41 @@ static void fillTiles() {
     }
 }
 
+// One story at a time. A long title stays until it has scrolled all the way.
+static void fillHeadline() {
+    const Theme &T = theme();
+    lv_obj_clean(headline);
+    if (ui.headline >= newsCount) ui.headline = 0;
+    const char *text = newsCount ? NEWS[ui.headline].title : loadingNews();
+    snprintf(headlineShown, sizeof headlineShown, "%s", newsCount ? text : "");
+    if (newsCount) label(headline, NEWS[ui.headline].time, &font_700_10, T.acc);
+    grow(marquee(headline, text, &font_500_12, T.t1));
+    lv_point_t size;
+    lv_text_get_size(&size, text, &font_500_12, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
+    const bool scrolls = size.x > width() - 46; // beside the time
+    headlineLeft = scrolls ? size.x / 20 + 4 : 8; // pause, full turn, margin
+}
+
+static void fillWeather() {
+    char temp[8];
+    snprintf(temp, sizeof temp, "%d°", WEATHER.temp);
+    lv_label_set_text(skyIcon, WEATHER.valid ? weatherIcon(WEATHER.code) : ICON_CLOUD_SUN);
+    lv_label_set_text(skyTemp, WEATHER.valid ? temp : NONE);
+}
+
+static void dashboardData() {
+    fillTiles();
+    fillWeather();
+    // Leave a headline that did not change where it is in its scroll.
+    if (strcmp(headlineShown, newsCount && ui.headline < newsCount ? NEWS[ui.headline].title : "")) fillHeadline();
+}
+
 static void dashboardSecond() {
     updateClock();
+    if (newsCount > 1 && --headlineLeft <= 0) {
+        ui.headline = (ui.headline + 1) % newsCount;
+        fillHeadline();
+    }
     static int seconds = 0;
     if (++seconds % 4 || followedCount() == 0) return;
     ui.tileOffset = (ui.tileOffset + (portrait() ? 2 : 3)) % followedCount();
@@ -134,10 +170,9 @@ static void dashboard(lv_obj_t *body) {
     bigDate = label(info, "", &font_500_12, T.t3);
     dot(info, 1, 12, T.line2);
     lv_obj_t *w = row(info, 4);
-    label(w, WEATHER.valid ? weatherIcon(WEATHER.code) : ICON_CLOUD_SUN, &icons_14, T.acc);
-    char temp[8];
-    snprintf(temp, sizeof temp, "%d°", WEATHER.temp);
-    label(w, WEATHER.valid ? temp : NONE, &font_700_12, T.t1);
+    skyIcon = label(w, "", &icons_14, T.acc);
+    skyTemp = label(w, "", &font_700_12, T.t1);
+    fillWeather();
     onTap(info, goEvent, SCR_WEATHER);
     lv_obj_set_ext_click_area(info, 8);
     updateClock();
@@ -146,15 +181,18 @@ static void dashboard(lv_obj_t *body) {
     lv_obj_set_width(tiles, lv_pct(100));
     fillTiles();
 
-    lv_obj_t *news = row(body, 8);
-    lv_obj_set_size(news, lv_pct(100), 28);
-    lv_obj_set_style_pad_hor(news, 4, 0);
-    divider(news, LV_BORDER_SIDE_TOP);
-    if (newsCount) label(news, NEWS[0].time, &font_700_10, T.acc);
-    lv_obj_t *title = clampLabel(news, newsCount ? NEWS[0].title : loadingNews(), &font_500_12, T.t1, 1);
-    grow(title);
-    onTap(news, goEvent, SCR_NEWS);
+    headline = row(body, 8);
+    lv_obj_set_size(headline, lv_pct(100), 28);
+    lv_obj_set_style_pad_hor(headline, 4, 0);
+    divider(headline, LV_BORDER_SIDE_TOP);
+    fillHeadline();
+    onTap(headline, [](lv_event_t *) {
+        if (!newsCount) return uiShow(SCR_NEWS);
+        ui.news = ui.headline;
+        uiShow(SCR_NEWS_DETAIL);
+    });
     onSecond = dashboardSecond;
+    onData = dashboardData;
 }
 
 // ---- stocks ----
@@ -312,7 +350,7 @@ static void newsDetail(lv_obj_t *body) {
     iconButton(head, ICON_ARROW_LEFT, 28, goEvent, SCR_NEWS);
     grow(box(head, LV_FLEX_FLOW_ROW));
     iconButton(head, ICON_CHEVRON_LEFT, 28, stepNews, -1);
-    char text[48];
+    char text[64];
     snprintf(text, sizeof text, "%d/%d", newsCount ? ui.news + 1 : 0, newsCount);
     label(head, text, &font_700_10, T.t3);
     iconButton(head, ICON_CHEVRON_RIGHT, 28, stepNews, 1);
@@ -323,25 +361,32 @@ static void newsDetail(lv_obj_t *body) {
     surface(band, T.acc, T.acc);
     lv_obj_set_style_pad_hor(band, 8, 0);
     lv_obj_set_style_pad_ver(band, 6, 0);
-    snprintf(text, sizeof text, "%s · %s", n.time, n.source);
+    snprintf(text, sizeof text, "%s · %s · %s", n.time, n.source, topicName(n.topic, settings.lang));
     label(band, text, &font_700_10, T.onacc);
-    clampLabel(band, n.title, &font_800_14, T.onacc, 3);
+    marquee(band, n.title, &font_800_14, T.onacc);
 
     lv_obj_t *rest = box(body, LV_FLEX_FLOW_ROW, 8);
     lv_obj_set_width(rest, lv_pct(100));
     grow(rest);
     lv_obj_t *summary = label(rest, n.summary, &font_500_12, T.t2);
     lv_label_set_long_mode(summary, LV_LABEL_LONG_DOT);
-    lv_obj_set_height(summary, lv_pct(100));
     grow(summary);
-    if (!n.url[0]) return;
+    // Trim the summary to the whole lines that fit, ending in "...".
+    auto trim = [&] {
+        lv_obj_update_layout(rest);
+        const int line = lv_font_get_line_height(&font_500_12), room = lv_obj_get_height(rest);
+        lv_obj_set_height(summary, room / line * line);
+    };
+    if (!n.url[0]) return trim();
     lv_obj_t *side = column(rest, 4);
     lv_obj_set_width(side, 76);
     lv_obj_set_flex_align(side, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     qrCode(side, n.url, 76); // long addresses need the pixels
-    if (!portrait()) return; // no room for the caption under the code
-    lv_obj_t *hint = wrapLabel(side, tr().readPhone, &font_500_10, T.t4, 76);
-    lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+    if (portrait()) { // no room for the caption under the code in landscape
+        lv_obj_t *hint = wrapLabel(side, tr().readPhone, &font_500_10, T.t4, 76);
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+    }
+    trim();
 }
 
 // ---- weather ----

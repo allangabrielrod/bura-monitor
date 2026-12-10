@@ -95,6 +95,24 @@ lv_obj_t *clampLabel(lv_obj_t *parent, const char *text, const lv_font_t *font, 
     return l;
 }
 
+lv_obj_t *marquee(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color) {
+    lv_obj_t *l = label(parent, text, font, color);
+    // 20 px a second whatever the length (LVGL's speed setting stops at 10 s a turn).
+    lv_point_t size;
+    lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_EXPAND);
+    lv_obj_set_style_anim_duration(l, size.x * 1000 / 20, 0);
+    // Rest a second at the start of each turn, long enough to begin reading.
+    static lv_anim_t rest;
+    lv_anim_init(&rest);
+    lv_anim_set_delay(&rest, 1000);
+    lv_anim_set_repeat_delay(&rest, 1000);
+    lv_anim_set_repeat_count(&rest, LV_ANIM_REPEAT_INFINITE);
+    lv_obj_set_style_anim(l, &rest, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_size(l, lv_pct(100), lv_font_get_line_height(font));
+    return l;
+}
+
 lv_obj_t *wrapLabel(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color, int width) {
     lv_obj_t *l = label(parent, text, font, color);
     lv_obj_set_width(l, width);

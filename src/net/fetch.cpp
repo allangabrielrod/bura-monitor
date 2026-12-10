@@ -19,7 +19,7 @@ enum Kind { RATES_JOB, QUOTE_JOB, HISTORY_JOB, WEATHER_JOB, NEWS_JOB };
 struct Job {
     // Request
     Kind kind;
-    int stock, period, lang;
+    int stock, period, lang, topics;
     char city[40];
     // Result
     bool ok;
@@ -33,16 +33,46 @@ struct Job {
 struct Source {
     const char *name, *url;
 };
-const Source SOURCES[3][3] = {
-    {{"InfoMoney", "https://www.infomoney.com.br/feed/"},
-     {"Money Times", "https://www.moneytimes.com.br/feed/"},
-     {"Exame", "https://exame.com/feed/"}},
-    {{"BBC", "https://feeds.bbci.co.uk/news/business/rss.xml"},
-     {"CNBC", "https://www.cnbc.com/id/10001147/device/rss/rss.html"},
-     {"MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"}},
-    {{"Cinco Días", "https://feeds.elpais.com/mrss-s/pages/ep/site/cincodias.elpais.com/portada"},
-     {"El País", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/economia/portada"},
-     {"BBC Mundo", "https://feeds.bbci.co.uk/mundo/rss.xml"}},
+// Per language and category; a missing entry has no name.
+const Source SOURCES[3][TOPIC_COUNT][3] = {
+    {
+        {{"InfoMoney", "https://www.infomoney.com.br/feed/"},
+         {"Money Times", "https://www.moneytimes.com.br/feed/"},
+         {"Exame", "https://exame.com/feed/"}},
+        {{"Agência Brasil", "https://agenciabrasil.ebc.com.br/rss/politica/feed.xml"},
+         {"G1", "https://g1.globo.com/rss/g1/politica/"}},
+        {{"Tecnoblog", "https://tecnoblog.net/feed/"},
+         {"Canaltech", "https://canaltech.com.br/rss/"}},
+        {{"ge", "https://ge.globo.com/rss/ge/"},
+         {"Gazeta", "https://www.gazetaesportiva.com/feed/"}},
+        {{"Agência Brasil", "https://agenciabrasil.ebc.com.br/rss/cultura/feed.xml"}},
+    },
+    {
+        {{"BBC", "https://feeds.bbci.co.uk/news/business/rss.xml"},
+         {"CNBC", "https://www.cnbc.com/id/10001147/device/rss/rss.html"},
+         {"MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"}},
+        {{"BBC", "https://feeds.bbci.co.uk/news/politics/rss.xml"},
+         {"NPR", "https://feeds.npr.org/1014/rss.xml"}},
+        {{"BBC", "https://feeds.bbci.co.uk/news/technology/rss.xml"},
+         {"Ars Technica", "https://feeds.arstechnica.com/arstechnica/index"}},
+        {{"BBC", "https://feeds.bbci.co.uk/sport/rss.xml"},
+         {"ESPN", "https://www.espn.com/espn/rss/news"}},
+        {{"BBC", "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml"},
+         {"Variety", "https://variety.com/feed/"}},
+    },
+    {
+        {{"Cinco Días", "https://feeds.elpais.com/mrss-s/pages/ep/site/cincodias.elpais.com/portada"},
+         {"El País", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/economia/portada"},
+         {"BBC Mundo", "https://feeds.bbci.co.uk/mundo/rss.xml"}},
+        {{"El País", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/espana/portada"},
+         {"El Mundo", "https://e00-elmundo.uecdn.es/elmundo/rss/espana.xml"}},
+        {{"El País", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/tecnologia/portada"},
+         {"Xataka", "https://www.xataka.com/feedburner.xml"}},
+        {{"Marca", "https://e00-marca.uecdn.es/rss/portada.xml"},
+         {"El País", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/deportes/portada"}},
+        {{"El País", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/cultura/portada"},
+         {"El Mundo", "https://e00-elmundo.uecdn.es/elmundo/rss/cultura.xml"}},
+    },
 };
 constexpr int PER_SOURCE = 4;
 constexpr uint32_t TIMEOUT = 10000, RETRY = 60000, NEWS_EVERY = 15 * 60000, WEATHER_EVERY = 30 * 60000;
@@ -58,7 +88,7 @@ template <typename Read> bool get(const char *url, Read read) {
     NetworkClientSecure client;
     client.useBuiltinCACertBundle();
     HTTPClient http;
-    http.useHTTP10(true); // no chunked encoding, so the stream is the body
+    http.setReuse(false);
     http.setUserAgent("bura-monitor");
     http.setConnectTimeout(TIMEOUT);
     http.setTimeout(TIMEOUT);
@@ -116,35 +146,62 @@ bool getWeather(const char *city, Weather &out) {
     return getJson(url, doc) && parseWeather(doc.as<JsonVariantConst>(), out);
 }
 
+// Takes the body of a feed as the library writes it, already unchunked, and
+// refuses the rest once enough stories are in, which ends the download.
+class FeedSink : public Stream {
+public:
+    FeedSink(ItemReader &reader, News &story, News *list, int &count, const char *source, int topic, int limit)
+        : reader(reader), story(story), list(list), count(count), source(source), topic(topic), limit(limit) {}
+    int taken = 0;
+
+    size_t write(const uint8_t *data, size_t length) override {
+        size_t i = 0;
+        while (i < length && taken < limit)
+            if (reader.feed((char)data[i++]) && parseItem(reader.item(), source, story)) {
+                story.topic = topic;
+                addNews(list, count, story);
+                taken++;
+            }
+        return i;
+    }
+    size_t write(uint8_t byte) override { return write(&byte, 1); }
+    int available() override { return 0; }
+    int read() override { return -1; }
+    int peek() override { return -1; }
+
+private:
+    ItemReader &reader;
+    News &story, *list;
+    int &count;
+    const char *source;
+    const int topic, limit;
+};
+
 void getNews(Job &j) {
     std::unique_ptr<ItemReader> reader(new (std::nothrow) ItemReader);
     std::unique_ptr<News> story(new (std::nothrow) News);
+    std::unique_ptr<News[]> stories(new (std::nothrow) News[NEWS_COUNT]);
     j.newsCount = 0;
-    if (!reader || !story) return;
-    for (const Source &source : SOURCES[j.lang]) {
-        get(source.url, [&](HTTPClient &http) {
-            auto &stream = http.getStream();
-            reader->reset();
-            uint8_t chunk[256];
-            int taken = 0;
-            uint32_t last = millis();
-            while (taken < PER_SOURCE && millis() - last < TIMEOUT) {
-                const int n = stream.available() ? stream.read(chunk, sizeof chunk) : 0;
-                if (n <= 0) {
-                    if (!http.connected()) break;
-                    delay(10);
-                    continue;
-                }
-                last = millis();
-                for (int i = 0; i < n && taken < PER_SOURCE; i++)
-                    if (reader->feed((char)chunk[i]) && parseItem(reader->item(), source.name, *story)) {
-                        addNews(j.news, j.newsCount, *story);
-                        taken++;
-                    }
-            }
-            return taken > 0;
-        });
+    if (!reader || !story || !stories) return;
+    const int topics = __builtin_popcount(j.topics);
+    for (int topic = 0, slot = 0; topic < TOPIC_COUNT; topic++) {
+        if (!((j.topics >> topic) & 1)) continue;
+        const Source *sources = SOURCES[j.lang][topic];
+        const int limit = sources[1].name ? PER_SOURCE : NEWS_COUNT; // a lone feed may fill the list
+        int found = 0;
+        for (const Source &source : SOURCES[j.lang][topic]) {
+            if (!source.name) break;
+            get(source.url, [&](HTTPClient &http) {
+                reader->reset();
+                FeedSink sink(*reader, *story, stories.get(), found, source.name, topic, limit);
+                // Stopping early counts as a write error, so go by what arrived.
+                http.writeToStream(&sink);
+                return sink.taken > 0;
+            });
+        }
+        interleave(j.news, stories.get(), found, slot++, topics);
     }
+    j.newsCount = compact(j.news);
 }
 
 void task(void *) {
@@ -184,9 +241,10 @@ struct Due {
 
 bool busy = false;
 Due ratesDue, quoteDue[STOCK_COUNT], newsDue, weatherDue, historyDue;
+int dirty = 0; // DATA_ bits not yet on screen
 int historyStock = -1, historyPeriod = -1;
 // What the data on screen was fetched for.
-int lang = -1;
+int lang = -1, topics = -1;
 char city[40] = "";
 
 uint32_t interval() {
@@ -209,20 +267,29 @@ void applyQuote(int s, const Quote &q) {
     for (int i = 0; i < stock.sparkCount; i++) stock.spark[i] *= k;
 }
 
+int missing() {
+    bool quotes = RATES.usd > 0 && RATES.eur > 0;
+    for (int i = 0; i < STOCK_COUNT; i++)
+        if ((settings.stocks >> i) & 1) quotes = quotes && STOCKS[i].valid;
+    return !WEATHER.valid ? 0 : !quotes || !newsCount ? 1 : 2;
+}
+
+uint32_t retry() { return missing() < 2 ? 5000 : RETRY; }
+
 // True if the screens have something new to show.
 bool apply() {
     Job &j = *job;
     switch (j.kind) {
     case RATES_JOB:
         if (j.ok) RATES = {j.usd, j.eur};
-        j.ok ? ratesDue.in(interval()) : ratesDue.in(RETRY);
+        ratesDue.in(j.ok ? interval() : retry());
         return j.ok;
     case QUOTE_JOB:
         if (j.ok) applyQuote(j.stock, j.quote);
-        quoteDue[j.stock].in(j.ok ? interval() : RETRY);
+        quoteDue[j.stock].in(j.ok ? interval() : retry());
         return j.ok;
     case HISTORY_JOB: {
-        historyDue.in(j.ok ? HISTORY_EVERY : RETRY);
+        historyDue.in(j.ok ? HISTORY_EVERY : retry());
         if (!j.ok) return false;
         const float k = j.stock == STOCK_BTC ? RATES.usd : 1;
         HISTORY.stock = j.stock;
@@ -232,12 +299,12 @@ bool apply() {
         return true;
     }
     case WEATHER_JOB:
-        weatherDue.in(j.ok ? WEATHER_EVERY : RETRY);
+        weatherDue.in(j.ok ? WEATHER_EVERY : retry());
         if (j.ok) WEATHER = j.weather;
         return j.ok;
     case NEWS_JOB:
-        newsDue.in(j.ok ? NEWS_EVERY : RETRY);
-        if (!j.ok || j.lang != lang) {
+        newsDue.in(j.ok ? NEWS_EVERY : retry());
+        if (!j.ok || j.lang != lang || j.topics != topics) {
             delete[] j.news;
             return false;
         }
@@ -260,49 +327,10 @@ void send(Kind kind) {
     busy = xQueueSend(requests, &j, 0) == pdTRUE;
 }
 
-} // namespace
-
-namespace fetch {
-
-void begin() {
-    job = new Job();
-    requests = xQueueCreate(1, sizeof(Job *));
-    results = xQueueCreate(1, sizeof(Job *));
-    // TLS needs a deep stack. Core 0, away from the UI loop.
-    xTaskCreatePinnedToCore(task, "fetch", 12288, nullptr, 1, nullptr, 0);
-}
-
-void loop(bool online) {
-    // Batches the redraws: while quotes arrive one by one, the screen waits.
-    static bool dirty = false;
-    static uint32_t drawn = 0;
-    Job *done;
-    if (busy && xQueueReceive(results, &done, 0) == pdTRUE) {
-        busy = false;
-        dirty |= apply();
-    }
-
-    // A changed setting makes its data stale at once.
-    if (lang != settings.lang) {
-        lang = settings.lang;
-        newsCount = 0;
-        newsDue.at = 0;
-        dirty = true;
-    }
-    if (strcmp(city, settings.city)) {
-        strlcpy(city, settings.city, sizeof city);
-        WEATHER.valid = false;
-        weatherDue.at = 0;
-        dirty = true;
-    }
-    if (dirty && (!busy || millis() - drawn > 3000)) {
-        dirty = false;
-        drawn = millis();
-        uiDataChanged();
-    }
-
+// Sends whatever is due, if anything.
+void request(bool online) {
     // Certificates cannot be checked before the clock is set.
-    if (busy || !online || time(nullptr) < 1700000000) return;
+    if (!online || time(nullptr) < 1700000000) return;
 
     int stock, period;
     if (uiDetail(&stock, &period)) {
@@ -317,21 +345,73 @@ void loop(bool online) {
             return send(HISTORY_JOB);
         }
     }
+    if (weatherDue.now()) {
+        strlcpy(job->city, city, sizeof job->city);
+        return send(WEATHER_JOB);
+    }
     if (ratesDue.now()) return send(RATES_JOB);
     for (int s = 0; s < STOCK_COUNT; s++)
         if (((settings.stocks >> s) & 1) && quoteDue[s].now()) {
             job->stock = s;
             return send(QUOTE_JOB);
         }
-    if (weatherDue.now()) {
-        strlcpy(job->city, city, sizeof job->city);
-        return send(WEATHER_JOB);
-    }
     if (newsDue.now()) {
         job->lang = lang % 3;
+        job->topics = topics;
         job->news = new (std::nothrow) News[NEWS_COUNT]();
-        if (!job->news) return newsDue.in(RETRY);
+        if (!job->news) return newsDue.in(retry());
         return send(NEWS_JOB);
+    }
+}
+
+} // namespace
+
+namespace fetch {
+
+int loaded() { return missing(); }
+
+void begin() {
+    job = new Job();
+    requests = xQueueCreate(1, sizeof(Job *));
+    results = xQueueCreate(1, sizeof(Job *));
+    // TLS needs a deep stack. Core 0, away from the UI loop.
+    xTaskCreatePinnedToCore(task, "fetch", 12288, nullptr, 1, nullptr, 0);
+}
+
+void loop(bool online) {
+    static const int SHOWS[] = {DATA_QUOTES, DATA_QUOTES, DATA_QUOTES, DATA_WEATHER, DATA_NEWS}; // by Kind
+    static uint32_t drawn = 0;
+    bool urgent = false; // someone is waiting for it
+    Job *done;
+    if (busy && xQueueReceive(results, &done, 0) == pdTRUE) {
+        busy = false;
+        const Kind kind = done->kind;
+        if (apply()) dirty |= SHOWS[kind];
+        urgent = kind == HISTORY_JOB;
+    }
+
+    // A changed setting makes its data stale at once.
+    if (lang != settings.lang || topics != topicMask(settings.topics)) {
+        lang = settings.lang;
+        topics = topicMask(settings.topics);
+        newsCount = 0;
+        newsDue.at = 0;
+        dirty |= DATA_NEWS;
+    }
+    if (strcmp(city, settings.city)) {
+        strlcpy(city, settings.city, sizeof city);
+        WEATHER.valid = false;
+        weatherDue.at = 0;
+        dirty |= DATA_WEATHER;
+    }
+
+    if (!busy) request(online);
+
+    // One redraw for a whole round of requests, not one for each.
+    if (dirty && (!busy || urgent || millis() - drawn > 10000)) {
+        uiDataChanged(dirty);
+        dirty = 0;
+        drawn = millis();
     }
 }
 

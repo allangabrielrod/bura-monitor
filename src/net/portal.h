@@ -40,6 +40,9 @@ h1{font:800 24px/30px system-ui}.sub{color:#D8C3AD;margin-top:4px}
 footer{position:sticky;bottom:0;background:#0D1117;border-top:1px solid #1F242C;padding:12px 20px max(20px,env(safe-area-inset-bottom));display:flex;gap:8px}
 .cta{flex:1;height:52px;border:0;border-radius:12px;background:#F59E0B;color:#0D1117;font:800 16px/20px system-ui}
 .cta:disabled{opacity:.4}
+.topics{display:flex;flex-wrap:wrap;gap:8px}
+.topics button{border:1px solid #2D3748;border-radius:999px;background:none;color:inherit;padding:9px 14px;font:inherit}
+.topics button.on{border-color:#F59E0B;background:#F59E0B;color:#0D1117;font-weight:700}
 .back{width:52px;height:52px;border:1px solid #2D3748;border-radius:12px;background:#161B22;font-size:20px}
 .done{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
 .done div{width:72px;height:72px;border-radius:99px;background:#10B981;color:#0D1117;font-size:36px;display:flex;align-items:center;justify-content:center}
@@ -67,6 +70,7 @@ const STRINGS = {
   'Preferences': ['Preferências', 'Preferencias'],
   'You can change this later on the device.': ['Dá para mudar depois no aparelho.', 'Puedes cambiarlo luego en el aparato.'],
   'Currency': ['Moeda', 'Moneda'],
+  'News': ['Notícias', 'Noticias'],
   'Refresh every': ['Atualizar a cada', 'Actualizar cada'],
   'Theme': ['Tema', 'Tema'],
   'Settings sent': ['Configuração enviada', 'Configuración enviada'],
@@ -161,8 +165,10 @@ function prefs() {
     const dots = $('span', { style: 'display:flex;gap:4px' }, $('i', { style: `width:8px;background:${up}` }), $('i', { style: `width:8px;background:${down}` }), $('i', { style: `flex:1;background:${card}` }));
     return $('button', { ariaLabel: name, style: `background:${bg};border-color:${i === C.theme ? '#F59E0B' : card}`, onclick: () => { C.theme = i; render(); } }, bar, dots);
   }));
+  // At least one category stays selected.
+  const topics = $('div', { className: 'topics' }, ...C.topics.map((name, i) => $('button', { className: C.nt >> i & 1 ? 'on' : '', textContent: name, ariaPressed: String(!!(C.nt >> i & 1)), onclick: () => { C.nt = (C.nt ^ 1 << i) || C.nt; render(); } })));
   return [title(t('Preferences'), t('You can change this later on the device.')), label(t('Currency')), seg(['R$', 'US$', '€'], 'cur'),
-    label(t('Refresh every')), seg(['1 min', '5 min', '15 min', '30 min'], 'iv'), label(t('Theme') + ' · ' + C.themes[C.theme][0]), grid];
+    label(t('Refresh every')), seg(['1 min', '5 min', '15 min', '30 min'], 'iv'), label(t('Theme') + ' · ' + C.themes[C.theme][0]), grid, label(t('News')), topics];
 }
 
 const sent = () => [$('div', { className: 'done' }, $('div', { textContent: '✓' }), $('h1', { textContent: t('Settings sent') }),
@@ -178,7 +184,7 @@ function go(n) {
 }
 
 async function send() {
-  const body = new URLSearchParams({ ssid, pass, stocks: C.stocks, city: C.city.trim(), cur: C.cur, iv: C.iv, theme: C.theme });
+  const body = new URLSearchParams({ ssid, pass, stocks: C.stocks, city: C.city.trim(), cur: C.cur, iv: C.iv, theme: C.theme, nt: C.nt });
   try {
     const r = await fetch('/save', { method: 'POST', headers: { 'X-Bura': '1' }, body });
     if (!r.ok) throw 0;
