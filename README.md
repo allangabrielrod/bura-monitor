@@ -25,3 +25,7 @@ On first boot, tap the marked corners to calibrate the touch panel, then pick a 
 - The time zone is fixed to Brasília; the chosen city is only a label.
 - Only the strings the design translates change with the language; the rest stays in Portuguese.
 - The panel driver is set to ST7789; other CYD revisions use an ILI9341 (`src/hw/display.h`).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Fonts, icons and libraries keep their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
