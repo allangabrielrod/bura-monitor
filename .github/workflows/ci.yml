@@ -25,6 +25,7 @@ jobs:
 
   firmware:
     name: Build firmware
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +45,7 @@ jobs:
 
   screens:
     name: Render screens
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -164,7 +164,7 @@ Tests run the UI code headless on your computer: number formats, stock selection
 pio test -e native
 ```
 
-CI runs the tests, builds the firmware and renders the screens on pull requests and on pushes to `master`. Both the binaries and the screens are attached to the run.
+CI runs on pull requests and on pushes to `master`. The tests run first; if they pass, it builds the firmware and renders the screens. Both the binaries and the screens are attached to the run.
 
 | Path | Contents |
 |---|---|
