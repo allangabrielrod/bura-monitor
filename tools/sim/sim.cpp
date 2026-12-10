@@ -8,6 +8,7 @@
 #include "sample.h"
 
 Settings settings;
+Place place;
 
 namespace plat {
 void save() {}
@@ -17,6 +18,7 @@ void restart() {}
 void factoryReset() {}
 void startSetup() { uiShow(SCR_SETUP_JOIN); }
 void cancelSetup() {}
+void finishSetup() { uiShow(SCR_DASHBOARD); }
 void retryConnect() {}
 NetInfo net() { return {"Bura-4F2A", "coruja42", "192.168.0.42", -58}; }
 SysInfo sys() { return {47, 178, 320, 18, 4 * 86400 + 4 * 3600}; }

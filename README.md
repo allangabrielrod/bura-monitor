@@ -183,7 +183,6 @@ CI runs on pull requests and on pushes to `master`. The tests run first; if they
 ## Not done yet
 
 - The list of stocks to choose from is fixed.
-- The time zone is fixed to Brasília.
 
 ## License
 

@@ -50,7 +50,6 @@ footer{position:sticky;bottom:0;background:#0D1117;border-top:1px solid #1F242C;
 </style></head><body><main id="main"></main><footer id="foot"></footer>
 <script>
 const $ = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const CITIES = ['São Paulo, SP', 'Rio de Janeiro, RJ', 'Belo Horizonte, MG', 'Brasília, DF', 'Salvador, BA', 'Fortaleza, CE', 'Curitiba, PR', 'Manaus, AM', 'Recife, PE', 'Porto Alegre, RS', 'Belém, PA', 'Goiânia, GO', 'Campinas, SP', 'São Luís, MA', 'Florianópolis, SC', 'Vitória, ES'];
 const STRINGS = {
   'Searching for networks…': ['Procurando redes…', 'Buscando redes…'],
   'Password': ['Senha', 'Clave'],
@@ -64,9 +63,15 @@ const STRINGS = {
   'Search': ['Buscar', 'Buscar'],
   'Selected': ['Selecionadas', 'Seleccionadas'],
   'Suggestions': ['Sugestões', 'Sugerencias'],
-  'Brazil': ['Brasil', 'Brasil'],
   'City': ['Cidade', 'Ciudad'],
-  'For the weather.': ['Para mostrar o tempo.', 'Para mostrar el tiempo.'],
+  'For the weather and the clock.': ['Para o tempo e o relógio.', 'Para el tiempo y el reloj.'],
+  'Search any city': ['Buscar qualquer cidade', 'Buscar cualquier ciudad'],
+  'Searching…': ['Procurando…', 'Buscando…'],
+  'Selected city': ['Cidade selecionada', 'Ciudad seleccionada'],
+  'The search failed. Type again to retry.': ['A busca falhou. Digite de novo para tentar.', 'La búsqueda falló. Escribe de nuevo para reintentar.'],
+  'No city with that name.': ['Nenhuma cidade com esse nome.', 'Ninguna ciudad con ese nombre.'],
+  'Connecting…': ['Conectando…', 'Conectando…'],
+  'Could not connect. Check the password and try again.': ['Não deu para conectar. Confira a senha e tente de novo.', 'No se pudo conectar. Revisa la clave e inténtalo de nuevo.'],
   'Preferences': ['Preferências', 'Preferencias'],
   'You can change this later on the device.': ['Dá para mudar depois no aparelho.', 'Puedes cambiarlo luego en el aparato.'],
   'Currency': ['Moeda', 'Moneda'],
@@ -85,7 +90,7 @@ const STRINGS = {
   'Continue': ['Continuar', 'Continuar'],
   'Choose the network and type the password (8 characters or more).': ['Escolha a rede e digite a senha (8 caracteres ou mais).', 'Elige la red y escribe la clave (8 caracteres o más).'],
   'Choose at least one asset.': ['Escolha ao menos um ativo.', 'Elige al menos un activo.'],
-  'Type your city.': ['Digite a cidade.', 'Escribe la ciudad.'],
+  'Choose your city from the list.': ['Escolha a cidade na lista.', 'Elige tu ciudad en la lista.'],
   'Back': ['Voltar', 'Volver'],
 };
 // The English string is the key; C.lang is 0 Portuguese, 1 English, 2 Spanish.
@@ -143,19 +148,38 @@ function stocks() {
     label(t('Selected') + ' (' + selected().length + ')'), chips, label(t('Suggestions')), list];
 }
 
+// The device searches for the phone, which may have no internet during setup.
+let cityQuery = null, found = null, timer = 0;
+async function search(q, list) {
+  try {
+    const r = await (await fetch('/cities?q=' + encodeURIComponent(q), { headers: { 'X-Bura': '1' } })).json();
+    if (q !== cityQuery.trim()) return;
+    if (!r.pending) { found = r; return list(); }
+  } catch (e) { /* the link drops for a moment now and then */ }
+  if (q === cityQuery.trim()) timer = setTimeout(() => search(q, list), 700);
+}
 function city() {
+  if (cityQuery === null) cityQuery = C.city;
   const list = $('div', { className: 'list' });
+  const row = (name, region, on, pick) => $('button', { className: 'row' + (on ? ' sel' : ''), onclick: pick }, $('b', { textContent: name }, $('small', { textContent: region })));
+  const note = text => $('p', { textContent: text });
   const fill = () => {
-    const q = C.city.toLowerCase();
-    const hits = CITIES.filter(c => c.toLowerCase().includes(q));
-    list.replaceChildren(...(hits.length ? hits : CITIES).slice(0, 5).map(c => {
-      const name = c.split(',')[0];
-      return $('button', { className: 'row' + (name === C.city ? ' sel' : ''), onclick: () => { C.city = name; render(); } }, $('b', { textContent: name }, $('small', { textContent: c.slice(name.length + 2) + ', ' + t('Brazil') })));
-    }));
+    if (!found) return list.replaceChildren(...(cityQuery.trim().length > 1 && !C.picked ? [note(t('Searching…'))] : C.picked ? [row(C.city, C.region || t('Selected city'), true, () => {})] : []));
+    if (found.error) return list.replaceChildren(note(t('The search failed. Type again to retry.')));
+    if (!found.list.length) return list.replaceChildren(note(t('No city with that name.')));
+    list.replaceChildren(...found.list.map(c => row(c.name, c.region, false,
+      () => { C.city = cityQuery = c.name; C.region = c.region; C.lat = c.lat; C.lon = c.lon; C.picked = true; found = null; clearTimeout(timer); render(); })));
   };
   fill();
-  return [title(t('City'), t('For the weather.')),
-    field({ value: C.city, maxLength: 30, ariaLabel: t('City'), onfocus: e => e.target.select(), oninput: e => { C.city = e.target.value; fill(); } }), list];
+  const type = e => {
+    cityQuery = e.target.value; found = null; C.picked = false;
+    clearTimeout(timer);
+    const q = cityQuery.trim();
+    if (q.length > 1) timer = setTimeout(() => search(q, fill), 500);
+    fill();
+  };
+  return [title(t('City'), t('For the weather and the clock.')),
+    field({ value: cityQuery, maxLength: 30, placeholder: t('Search any city'), ariaLabel: t('City'), onfocus: e => e.target.select(), oninput: type }), list];
 }
 
 function prefs() {
@@ -183,8 +207,27 @@ function go(n) {
   render(); scrollTo(0, 0);
 }
 
+// Joins the home network right after the first step: cities are searched
+// through it, and a wrong password shows up where it can be fixed.
+let joined = '';
+async function join(button) {
+  const key = ssid + '\n' + pass;
+  if (joined === key) return go(1);
+  button.disabled = true; button.textContent = t('Connecting…');
+  const headers = { 'X-Bura': '1' };
+  let state = 'connecting';
+  try { await fetch('/join', { method: 'POST', headers, body: new URLSearchParams({ ssid, pass }) }); } catch (e) {}
+  for (let i = 0; i < 40 && state === 'connecting'; i++) {
+    await new Promise(done => setTimeout(done, 1000));
+    try { state = (await (await fetch('/join', { headers })).json()).state; } catch (e) { /* the access point may change channel */ }
+  }
+  if (state === 'ok') { joined = key; return go(1); }
+  render();
+  alert(t('Could not connect. Check the password and try again.'));
+}
 async function send() {
   const body = new URLSearchParams({ ssid, pass, stocks: C.stocks, city: C.city.trim(), cur: C.cur, iv: C.iv, theme: C.theme, nt: C.nt });
+  if (C.lat !== undefined) { body.set('lat', C.lat); body.set('lon', C.lon); }
   try {
     const r = await fetch('/save', { method: 'POST', headers: { 'X-Bura': '1' }, body });
     if (!r.ok) throw 0;
@@ -203,9 +246,10 @@ function render() {
   foot.hidden = step === 4;
   foot.style.display = step === 4 ? 'none' : '';
   const open = nets?.find(n => n.name === ssid)?.open;
-  const ok = [() => ssid && (open || pass.length >= 8), () => selected().length, () => C.city.trim(), () => true];
+  const ok = [() => ssid && (open || pass.length >= 8), () => selected().length, () => C.picked, () => true];
   const cta = $('button', { className: 'cta', textContent: step === 3 ? (C.setup ? t('Save and Connect') : t('Save')) : t('Continue'), onclick: () => {
-    if (!ok[step]()) return alert(t(['Choose the network and type the password (8 characters or more).', 'Choose at least one asset.', 'Type your city.'][step]));
+    if (!ok[step]()) return alert(t(['Choose the network and type the password (8 characters or more).', 'Choose at least one asset.', 'Choose your city from the list.'][step]));
+    if (step === 0) return join(cta);
     step === 3 ? send() : go(step + 1);
   } });
   foot.replaceChildren(...(step > first ? [$('button', { className: 'back', textContent: '←', ariaLabel: t('Back'), onclick: () => go(step - 1) })] : []), cta);
@@ -213,6 +257,7 @@ function render() {
 
 fetch('/config').then(r => r.json()).then(c => {
   C = c;
+  C.picked = !!C.city;
   document.documentElement.lang = ['pt-BR', 'en', 'es'][C.lang];
   if (C.setup) scan(); else step = first = 1;
   render();

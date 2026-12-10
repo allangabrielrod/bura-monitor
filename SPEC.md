@@ -13,7 +13,7 @@ A desk display for stocks, news and weather, set up from a phone and used by tou
 1. Calibrate touch by tapping the four corners.
 2. Choose a language: English (default), Português or Español.
 3. The device opens the network `Bura-XXXX`, with a new password each time, and shows a QR code to join it.
-4. A captive portal (`192.168.4.1`) asks, in order, for home Wi-Fi, stocks, city, and preferences (currency, refresh interval, theme, news categories).
+4. A captive portal (`192.168.4.1`) asks, in order, for home Wi-Fi, stocks, city, and preferences (currency, refresh interval, theme, news categories). The device joins that Wi-Fi right after the first step, so a wrong password shows up at once, and searches cities for the phone: any city in the world, listed with state and country.
 5. The device connects within 20 seconds, or shows an error with *Try Again* and *Show Code*.
 6. A summary screen leads to the dashboard. The setup network closes about 8 seconds after connecting.
 
@@ -58,11 +58,12 @@ All over HTTPS with certificate checks, without accounts or keys.
 | Data | Source | Refreshed |
 |---|---|---|
 | Quotes, charts, USD and EUR rates | Yahoo Finance (unofficial) | At the chosen interval; charts when opened |
-| Weather and the city's position | Open-Meteo | Every 30 min |
+| Weather, time zone and city search | Open-Meteo | Every 30 min |
 | News | RSS feeds for each category and language, listed in `src/net/fetch.cpp` | Every 15 min |
 
 - News categories: Finance (default), Politics, Technology, Sports and Entertainment, chosen on the phone page.
 - News is seven stories: the categories take turns, newest first, with at most four from each source.
+- The clock shows the time of the chosen city, with the offset reported by the weather service, daylight saving included.
 - Changing the language or city refetches at once. A failed request is retried after a minute.
 - Values not yet received show as a dash, and screens say they are loading.
 
@@ -76,6 +77,8 @@ Once connected, the device serves the same page at its own address to edit stock
 | `GET /config` | Current choices, available stocks and themes |
 | `GET /scan` | Nearby networks (setup only) |
 | `GET /step` | Moves the progress shown on the device (setup only) |
+| `POST /join`, `GET /join` | Tries the chosen network and reports the result (setup only) |
+| `GET /cities?q=` | City search, asked by the device on the page's behalf |
 | `POST /save` | Applies the choices; requires the `X-Bura` header |
 
 ## Storage and security
@@ -92,5 +95,4 @@ Once connected, the device serves the same page at its own address to edit stock
 ## Not implemented
 
 - Choosing stocks outside the fixed list.
-- Time zones other than Brasília.
 - Firmware updates over the air.

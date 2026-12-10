@@ -55,6 +55,7 @@ struct Weather {
     int8_t temp, max, min, feels;
     uint8_t humidity, rain;
     Forecast days[FORECAST_COUNT];
+    int32_t offset; // the city's, in seconds east of UTC
 };
 
 struct Rates {

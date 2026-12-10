@@ -8,11 +8,10 @@
 #include <time.h>
 #include "../app.h"
 #include "../data.h"
+#include "../feed.h"
 #include "../ui/kit.h"
 #include "portal.h"
 
-// The design shows Brasília time; there is no time zone setting yet.
-static const char *const TZ = "<-03>3";
 constexpr uint32_t CONNECT_TIMEOUT = 20000, RETRY_EVERY = 30000, AP_LINGER = 8000;
 
 enum class State { Idle, Booting, Run, Join, Connecting, Failed };
@@ -25,6 +24,9 @@ static bool serving = false, apOpen = false, clockStarted = false;
 static bool filled = false; // all the data has arrived at least once
 static int stage = -1;      // boot progress on screen
 static Settings backup; // restored when a reopened setup is cancelled
+static Place backupPlace;
+static String joinSsid; // network the phone asked to try, during setup
+static uint32_t joinStart = 0;
 static NetInfo info = {"", "", "", 0};
 
 static void enter(State s) {
@@ -34,7 +36,10 @@ static void enter(State s) {
 
 static void startClock() {
     if (clockStarted) return;
-    configTzTime(TZ, "pool.ntp.org", "time.google.com");
+    // The zone of the chosen city; the weather service keeps it up to date.
+    char zone[24];
+    zoneName(place.offset, zone, sizeof zone);
+    configTzTime(zone, "pool.ntp.org", "time.google.com");
     clockStarted = true;
 }
 
@@ -66,6 +71,10 @@ static void sendConfig() {
     j += apOpen ? "true" : "false";
     j += ",\"city\":" + quoted(settings.city);
     j += ",\"lang\":" + String(settings.lang);
+    if (place.known) {
+        j += ",\"lat\":" + String(place.lat, 4);
+        j += ",\"lon\":" + String(place.lon, 4);
+    }
     j += ",\"stocks\":" + String(settings.stocks);
     j += ",\"cur\":" + String(settings.currency);
     j += ",\"iv\":" + String(settings.interval);
@@ -118,6 +127,38 @@ static void sendNetworks() {
     server.send(200, "application/json", j);
 }
 
+// During setup the phone asks to join first, so that cities can be searched
+// and a wrong password shows up at once. Nothing is saved yet.
+static void join() {
+    if (!apOpen || !server.hasHeader("X-Bura")) {
+        server.send(403);
+        return;
+    }
+    const String ssid = server.arg("ssid"), pass = server.arg("pass");
+    if (ssid.isEmpty() || ssid.length() >= sizeof settings.ssid || pass.length() >= sizeof settings.pass) {
+        server.send(400);
+        return;
+    }
+    WiFi.disconnect();
+    WiFi.begin(ssid.c_str(), pass.c_str());
+    joinSsid = ssid;
+    joinStart = millis();
+    server.send(204);
+}
+
+static void joinStatus() {
+    const char *result = "connecting";
+    const uint32_t waited = millis() - joinStart;
+    if (WiFi.status() == WL_CONNECTED && waited > 1500 && WiFi.SSID() == joinSsid) {
+        startClock(); // certificates need the time
+        if (clockSet()) result = "ok";
+    } else if (waited > CONNECT_TIMEOUT) {
+        WiFi.disconnect();
+        result = "failed";
+    }
+    server.send(200, "application/json", String("{\"state\":\"") + result + "\"}");
+}
+
 static long bounded(const char *name, long fallback, long max) {
     if (!server.hasArg(name)) return fallback;
     const long v = server.arg(name).toInt();
@@ -143,9 +184,15 @@ static void save() {
         strlcpy(settings.pass, pass.c_str(), sizeof settings.pass);
     }
     if (count >= 1 && count <= 12) settings.stocks = mask;
+    // A city picked from the search comes with its coordinates.
     const String city = server.arg("city");
-    if (!city.isEmpty() && city.length() < sizeof settings.city)
-        strlcpy(settings.city, city.c_str(), sizeof settings.city);
+    if (!city.isEmpty() && server.hasArg("lat") && server.hasArg("lon")) {
+        const float lat = server.arg("lat").toFloat(), lon = server.arg("lon").toFloat();
+        if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+            plainText(city.c_str(), city.length(), settings.city, sizeof settings.city);
+            place.lat = lat, place.lon = lon, place.known = true;
+        }
+    }
     settings.currency = bounded("cur", settings.currency, 2);
     settings.interval = bounded("iv", settings.interval, 3);
     settings.theme = bounded("theme", settings.theme, THEME_COUNT - 1);
@@ -189,6 +236,17 @@ static void serve() {
             server.send(204);
         });
         server.on("/save", HTTP_POST, save);
+        server.on("/join", HTTP_POST, join);
+        server.on("/join", HTTP_GET, joinStatus);
+        server.on("/cities", HTTP_GET, [] {
+            const String query = server.arg("q");
+            if (!server.hasHeader("X-Bura") || query.isEmpty() || query.length() >= sizeof settings.city) {
+                server.send(400);
+                return;
+            }
+            String json;
+            server.send(200, "application/json", fetch::cities(query.c_str(), json) ? json : String("{\"pending\":true}"));
+        });
         server.onNotFound([] {
             // Captive portal: phones probe random URLs to detect one.
             if (!apOpen) {
@@ -239,6 +297,7 @@ NetInfo net() {
 
 void startSetup() {
     backup = settings;
+    backupPlace = place;
     WiFi.setAutoReconnect(false);
     WiFi.disconnect();
     openAp();
@@ -249,6 +308,7 @@ void startSetup() {
 
 void cancelSetup() {
     settings = backup;
+    place = backupPlace;
     closeAp();
     WiFi.setAutoReconnect(true);
     WiFi.disconnect();
@@ -256,6 +316,13 @@ void cancelSetup() {
     uiSetReconfiguring(false);
     enter(State::Run);
     uiShow(SCR_SET_CONNECTION);
+}
+
+void finishSetup() {
+    if (fetch::loaded() == 2) return uiShow(SCR_DASHBOARD);
+    stage = -1;
+    enter(State::Booting);
+    uiShow(SCR_BOOT);
 }
 
 void retryConnect() {
@@ -290,7 +357,7 @@ void loop() {
     if (closeApAt && millis() > closeApAt) closeAp();
 
     const bool up = WiFi.status() == WL_CONNECTED;
-    fetch::loop(up && (state == State::Run || state == State::Booting));
+    fetch::loop(up, state == State::Run || state == State::Booting);
     const uint32_t waited = millis() - since;
     switch (state) {
     case State::Booting:
@@ -303,6 +370,7 @@ void loop() {
             if (clockSet() && fetch::loaded() == 2) {
                 Serial.printf("boot: loaded after %u s\n", (unsigned)(waited / 1000));
                 filled = true;
+                Serial.printf("page: http://%s/\n", WiFi.localIP().toString().c_str());
                 enter(State::Run);
                 uiShow(SCR_DASHBOARD);
             }
@@ -334,7 +402,9 @@ void loop() {
     case State::Connecting:
         if (up && waited > 1500 && WiFi.SSID() == settings.ssid) {
             settings.configured = true;
+            filled = false;
             plat::save();
+            Serial.printf("page: http://%s/\n", WiFi.localIP().toString().c_str());
             plat::applyBrightness();
             WiFi.setAutoReconnect(true);
             startClock();

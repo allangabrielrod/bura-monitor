@@ -58,12 +58,30 @@ bool parseQuote(JsonVariantConst response, Quote &out) {
 
 // ---- weather ----
 
-bool parsePlace(JsonVariantConst response, float &lat, float &lon) {
-    JsonVariantConst place = response["results"][0];
-    if (!place["latitude"].is<float>() || !place["longitude"].is<float>()) return false;
-    lat = place["latitude"];
-    lon = place["longitude"];
-    return true;
+int parsePlaces(JsonVariantConst response, Found *out) {
+    int n = 0;
+    for (JsonVariantConst place : response["results"].as<JsonArrayConst>()) {
+        if (n == FOUND_COUNT) break;
+        if (!place["latitude"].is<float>() || !place["longitude"].is<float>()) continue;
+        Found &f = out[n];
+        const char *name = place["name"] | "";
+        plainText(name, strlen(name), f.name, sizeof f.name);
+        if (!f.name[0]) continue;
+        const char *state = place["admin1"] | "", *country = place["country"] | "";
+        char region[96];
+        snprintf(region, sizeof region, "%s%s%s", state, *state && *country ? ", " : "", country);
+        plainText(region, strlen(region), f.region, sizeof f.region);
+        f.lat = place["latitude"];
+        f.lon = place["longitude"];
+        n++;
+    }
+    return n;
+}
+
+void zoneName(int32_t offset, char *out, size_t size) {
+    // POSIX counts westwards, so the sign flips: UTC-3 is "<-03>3".
+    const int minutes = (offset < 0 ? -offset : offset) / 60, h = minutes / 60, m = minutes % 60;
+    snprintf(out, size, "<%c%02d%02d>%s%d:%02d", offset < 0 ? '-' : '+', h, m, offset > 0 ? "-" : "", h, m);
 }
 
 static int small(JsonVariantConst v) {
@@ -86,6 +104,7 @@ bool parseWeather(JsonVariantConst response, Weather &out) {
     if (!now["temperature_2m"].is<float>() || days["time"].size() < FORECAST_COUNT + 1) return false;
     out = {};
     out.valid = true;
+    out.offset = response["utc_offset_seconds"] | 0;
     out.temp = small(now["temperature_2m"]);
     out.feels = small(now["apparent_temperature"]);
     out.humidity = small(now["relative_humidity_2m"]);
@@ -164,6 +183,14 @@ static uint32_t drawable(uint32_t cp) {
     if (cp == 0x2010 || cp == 0x2011) return '-';
     if ((cp >= 0x20 && cp <= 0x7E) || (cp > 0xA0 && cp <= 0xFF && cp != 0xAD)) return cp;
     if (cp == 0x2013 || cp == 0x2014 || cp == 0x2022 || cp == 0x2026 || cp == 0x20AC || cp == 0x2212) return cp;
+    if (cp >= 0x100 && cp <= 0x17F) {
+        // Latin Extended-A, in order from U+0100.
+        static const char PLAIN[] = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLl"
+                                    "NnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+        return PLAIN[cp - 0x100];
+    }
+    if (cp == 0x218 || cp == 0x219) return cp == 0x218 ? 'S' : 's';
+    if (cp == 0x21A || cp == 0x21B) return cp == 0x21A ? 'T' : 't';
     return 0;
 }
 

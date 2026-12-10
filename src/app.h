@@ -36,6 +36,14 @@ static_assert(sizeof(Settings) == 148, "bump the storage key in main.cpp");
 
 extern Settings settings;
 
+// Where settings.city is. Saved apart, so that Settings keeps its size.
+struct Place {
+    float lat = 0, lon = 0;
+    int32_t offset = -3 * 3600; // seconds east of UTC, from the weather service
+    bool known = false;         // coordinates picked on the phone
+};
+extern Place place;
+
 // Implemented by the platform.
 namespace plat {
 void save();
@@ -45,6 +53,9 @@ void restart();
 void factoryReset();
 void startSetup();  // open the access point and captive portal
 void cancelSetup(); // drop them and go back to the saved network
+// Leaves the setup summary: to the dashboard, by way of the boot screen while
+// data is still missing.
+void finishSetup();
 void retryConnect();
 NetInfo net();
 SysInfo sys();

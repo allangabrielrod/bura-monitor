@@ -22,3 +22,5 @@ Notable changes to Bura Monitor. The format follows [Keep a Changelog](https://k
 - Long headlines scroll on the dashboard and news screen, and long summaries are trimmed so the QR code stays whole.
 - The boot screen loads quotes, weather and news before opening the dashboard.
 - The loading icon on the boot and connecting screens turns.
+- Any city in the world can be picked on the phone, from a search that shows state and country. The clock follows its time zone.
+- First-time setup joins your Wi-Fi after the first step, so a wrong password shows up right away.

@@ -17,7 +17,15 @@ bool parseQuote(JsonVariantConst response, Quote &out);
 // Thins a series to at most `max` points, keeping the first and last.
 int thin(const float *in, int count, float *out, int max);
 
-bool parsePlace(JsonVariantConst response, float &lat, float &lon);
+// A city found by name.
+struct Found {
+    char name[40], region[64]; // region: state and country
+    float lat, lon;
+};
+constexpr int FOUND_COUNT = 10;
+int parsePlaces(JsonVariantConst response, Found *out); // returns how many
+// POSIX TZ value for a fixed offset, as the C library wants it.
+void zoneName(int32_t offset, char *out, size_t size);
 bool parseWeather(JsonVariantConst response, Weather &out);
 
 // Copies feed text as plain text the fonts can draw: no tags or entities,
