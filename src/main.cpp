@@ -37,8 +37,8 @@ static void calibrateTouch() {
     tft.fillScreen(TFT_BLACK);
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
     tft.setTextDatum(textdatum_t::middle_center);
-    tft.drawString("Toque nos cantos marcados", tft.width() / 2, tft.height() / 2 - 8, &fonts::Font2);
-    tft.drawString("Tap the marked corners", tft.width() / 2, tft.height() / 2 + 10, &fonts::Font2);
+    tft.drawString("Tap the marked corners", tft.width() / 2, tft.height() / 2 - 8, &fonts::Font2);
+    tft.drawString("Toque nos cantos marcados", tft.width() / 2, tft.height() / 2 + 10, &fonts::Font2);
     tft.calibrateTouch(points, TFT_ORANGE, TFT_BLACK, 20);
     prefs.putBytes(CAL, points, sizeof points);
     Serial.print("touch calibration:");

@@ -8,7 +8,7 @@ const Stock STOCKS[STOCK_COUNT] = {
     {"IBOV", "Ibovespa", 128455, 0.58f, 0, false},
     {"BBAS3", "Banco do Brasil ON", 27.64f, -1.10f, 2, true},
     {"WEGE3", "WEG ON", 52.18f, 2.05f, 2, true},
-    {"USD", "Dólar comercial", 5.42f, -0.21f, 2, true},
+    {"USD", "US Dollar", 5.42f, -0.21f, 2, true},
     {"BTC", "Bitcoin", 358200, 1.80f, 0, true},
     {"MGLU3", "Magazine Luiza ON", 9.87f, -2.30f, 2, true},
     {"ABEV3", "Ambev ON", 11.42f, 0.15f, 2, true},
@@ -16,20 +16,20 @@ const Stock STOCKS[STOCK_COUNT] = {
 
 #define URL "https://www.infomoney.com.br/mercados/"
 const News NEWS[NEWS_COUNT] = {
-    {"14:20", "InfoMoney", "Ibovespa sobe puxado por Petrobras e bancos",
-     "O índice avança 0,58% no meio da tarde, perto dos 128 mil pontos. Petrobras sobe com a alta do petróleo no exterior, e os grandes bancos acompanham depois de resultados acima do esperado.", URL},
-    {"13:55", "Valor", "Dólar recua para R$ 5,42 com entrada de capital estrangeiro",
-     "A moeda americana cai 0,21% frente ao real. Operadores citam o fluxo de investidores estrangeiros para a bolsa e a expectativa de juros estáveis no Brasil.", URL},
-    {"13:10", "Exame", "Vale anuncia novo programa de recompra de ações",
-     "A mineradora poderá recomprar até 150 milhões de ações nos próximos 18 meses. As ações recuam 0,87% num dia de queda do minério de ferro na China.", URL},
-    {"12:40", "Estadão", "Mercado espera manutenção da Selic na última reunião do ano",
-     "A maioria dos economistas consultados prevê juros parados na decisão da próxima semana. O foco está no comunicado e em sinais sobre o primeiro semestre.", URL},
-    {"11:58", "InfoMoney", "WEG amplia fábrica e eleva projeção de receita para 2027",
-     "A fabricante de motores vai investir na ampliação da unidade de Jaraguá do Sul. As ações sobem 2,05% e lideram os ganhos do índice.", URL},
-    {"11:15", "Reuters", "Petróleo Brent opera em alta no exterior",
-     "O barril sobe mais de 1% com sinais de oferta menor. A alta ajuda as petroleiras listadas na bolsa brasileira.", URL},
-    {"10:30", "Folha", "Varejo tem melhor novembro desde 2021, aponta pesquisa",
-     "As vendas do comércio cresceram puxadas pela Black Friday e pelo crédito mais barato. Varejistas de eletrônicos tiveram o melhor desempenho.", URL},
+    {"14:20", "InfoMoney", "Ibovespa climbs, led by Petrobras and banks",
+     "The index is up 0.58% in mid-afternoon, close to 128 thousand points. Petrobras rises with oil prices abroad, and the large banks follow after better-than-expected results.", URL},
+    {"13:55", "Valor", "Dollar slips to R$ 5.42 as foreign capital flows in",
+     "The US currency is down 0.21% against the real. Traders point to foreign money moving into stocks and expectations of stable interest rates in Brazil.", URL},
+    {"13:10", "Exame", "Vale announces a new share buyback program",
+     "The miner may buy back up to 150 million shares over the next 18 months. The stock is down 0.87% on a day of falling iron ore prices in China.", URL},
+    {"12:40", "Estadão", "Market expects the Selic rate to hold at the year's last meeting",
+     "Most economists surveyed expect rates to stay put at next week's decision. The focus is on the statement and any signals about the first half.", URL},
+    {"11:58", "InfoMoney", "WEG expands plant and raises its 2027 revenue forecast",
+     "The motor maker will invest in expanding its Jaraguá do Sul unit. The shares are up 2.05% and lead the gains on the index.", URL},
+    {"11:15", "Reuters", "Brent crude trades higher abroad",
+     "The barrel is up more than 1% on signs of tighter supply. The rise helps the oil companies listed in Brazil.", URL},
+    {"10:30", "Folha", "Retail has its best November since 2021, survey says",
+     "Store sales grew on Black Friday and cheaper credit. Electronics retailers did best.", URL},
 };
 
 const Forecast FORECAST[FORECAST_COUNT] = {

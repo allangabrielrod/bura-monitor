@@ -74,6 +74,7 @@ static void test_numbers_follow_the_language() {
 
 static void test_percent_is_signed() {
     char out[24];
+    settings.lang = 0;
     formatPercent(out, sizeof out, 1.24f);
     TEST_ASSERT_EQUAL_STRING("+1,24%", out);
     formatPercent(out, sizeof out, -0.87f);
@@ -85,6 +86,14 @@ static void test_number_does_not_overflow_its_buffer() {
     formatNumber(out, 4, 128455, 0);
     TEST_ASSERT_EQUAL_STRING("128", out);
     TEST_ASSERT_EQUAL_CHAR(0, out[4]);
+}
+
+static void test_english_is_the_default_language() {
+    TEST_ASSERT_EQUAL_STRING("English", tr().name);
+    TEST_ASSERT_EQUAL_STRING("Night", themeName(theme()));
+    show(SCR_SETUP_LANG);
+    lv_obj_t *list = lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), 0), -1);
+    TEST_ASSERT_EQUAL_STRING("English", lv_label_get_text(lv_obj_get_child(lv_obj_get_child(list, 0), 0)));
 }
 
 // ---- stocks ----
@@ -110,7 +119,9 @@ static void test_currency_converts_money_but_not_index_points() {
 // heap; a 64-bit host needs more than the ESP32, so passing here is on the
 // safe side.
 static void test_every_screen_fits_the_device_heap() {
-    for (int portrait = 0; portrait < 2; portrait++) {
+    for (int run_ = 0; run_ < 6; run_++) {
+        const int portrait = run_ % 2;
+        settings.lang = run_ / 2;
         lv_display_set_resolution(display, portrait ? 240 : 320, portrait ? 320 : 240);
         for (int s = 0; s < SCR_COUNT; s++) {
             show((Screen)s);
@@ -168,6 +179,7 @@ int main() {
     RUN_TEST(test_numbers_follow_the_language);
     RUN_TEST(test_percent_is_signed);
     RUN_TEST(test_number_does_not_overflow_its_buffer);
+    RUN_TEST(test_english_is_the_default_language);
     RUN_TEST(test_followed_stocks_come_from_the_mask);
     RUN_TEST(test_currency_converts_money_but_not_index_points);
     RUN_TEST(test_every_screen_fits_the_device_heap);
