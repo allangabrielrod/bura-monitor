@@ -27,13 +27,28 @@ static lv_obj_t *centeredText(lv_obj_t *parent, const char *text, const lv_font_
     return l;
 }
 
+// Turns the loader icon, one spoke at a time.
+static void spin(lv_obj_t *icon) {
+    lv_obj_set_style_transform_pivot_x(icon, lv_pct(50), 0);
+    lv_obj_set_style_transform_pivot_y(icon, lv_pct(50), 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, icon);
+    lv_anim_set_values(&a, 0, 7);
+    lv_anim_set_duration(&a, 900);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_exec_cb(&a, [](void *o, int32_t step) { lv_obj_set_style_transform_rotation((lv_obj_t *)o, step * 450, 0); });
+    lv_anim_start(&a);
+}
+
 // state: 0 pending, 1 in progress, 2 done
 static void step(lv_obj_t *parent, const char *text, int state) {
     const Theme &T = theme();
     lv_obj_t *r = row(parent, 6);
     lv_obj_set_height(r, 18);
-    label(r, state == 2 ? ICON_CHECK : state == 1 ? ICON_LOADER : ICON_CIRCLE, &icons_12,
-          state == 2 ? T.up : state == 1 ? T.acc : T.t4);
+    lv_obj_t *icon = label(r, state == 2 ? ICON_CHECK : state == 1 ? ICON_LOADER : ICON_CIRCLE, &icons_12,
+                           state == 2 ? T.up : state == 1 ? T.acc : T.t4);
+    if (state == 1) spin(icon);
     label(r, text, state == 1 ? &font_700_12 : &font_500_12, state == 1 ? T.t1 : state == 2 ? T.t2 : T.t4);
 }
 
@@ -55,15 +70,20 @@ static void boot(lv_obj_t *root) {
     lv_obj_t *name = column(c, 2);
     label(name, "bura", &font_800_32, T.t1);
     label(name, tr().tag, &font_700_10, T.acc);
-    static const int PCT[3] = {30, 62, 90};
+    static const int PCT[4] = {20, 40, 60, 80};
     progress(c, lv_pct(100), 4, PCT[ui.bootStage], T.acc, T.line);
     lv_obj_t *steps = column(c);
     step(steps, tx("Wi-Fi connected", "Wi-Fi conectado", "Wi-Fi conectado"), ui.bootStage > 0 ? 2 : 1);
     if (ui.bootStage > 0) step(steps, tx("Clock set", "Horário ajustado", "Hora ajustada"), ui.bootStage > 1 ? 2 : 1);
-    if (ui.bootStage > 1) step(steps, tx("Fetching quotes…", "Buscando cotações…", "Buscando cotizaciones…"), 1);
+    if (ui.bootStage > 1) step(steps, tx("Fetching weather…", "Buscando o tempo…", "Buscando el tiempo…"), ui.bootStage > 2 ? 2 : 1);
+    if (ui.bootStage > 2) step(steps, tx("Quotes and news…", "Cotações e notícias…", "Cotizaciones y noticias…"), 1);
+    lv_obj_t *foot = column(c, 1);
+    lv_obj_set_width(foot, lv_pct(100));
     char version[48];
     snprintf(version, sizeof version, "v1.0 · %s", settings.ssid);
-    label(c, version, &font_500_10, T.t4);
+    clampLabel(foot, version, &font_500_10, T.t4, 1);
+    // The address lets a wrong city be fixed from the phone while this waits.
+    if (ui.bootStage > 0) label(foot, plat::net().ip, &font_500_10, T.t4);
 }
 
 static void offline(lv_obj_t *root) {
@@ -176,7 +196,7 @@ static void setupConnecting(lv_obj_t *root) {
     lv_obj_t *steps = column(c);
     step(steps, tx("Wi-Fi connected", "Wi-Fi conectado", "Wi-Fi conectado"), 1);
     step(steps, tx("Clock set", "Horário ajustado", "Hora ajustada"), 0);
-    step(steps, tx("Fetching quotes…", "Buscando cotações…", "Buscando cotizaciones…"), 0);
+    step(steps, tx("Quotes and news…", "Cotações e notícias…", "Cotizaciones y noticias…"), 0);
 }
 
 static void setupError(lv_obj_t *root) {

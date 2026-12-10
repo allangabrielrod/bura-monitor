@@ -22,6 +22,8 @@ static uint32_t since = 0, lastRetry = 0, closeApAt = 0;
 static DNSServer dns;
 static WebServer server(80);
 static bool serving = false, apOpen = false, clockStarted = false;
+static bool filled = false; // all the data has arrived at least once
+static int stage = -1;      // boot progress on screen
 static Settings backup; // restored when a reopened setup is cancelled
 static NetInfo info = {"", "", "", 0};
 
@@ -288,19 +290,19 @@ void loop() {
     if (closeApAt && millis() > closeApAt) closeAp();
 
     const bool up = WiFi.status() == WL_CONNECTED;
-    fetch::loop(up && state == State::Run);
+    fetch::loop(up && (state == State::Run || state == State::Booting));
     const uint32_t waited = millis() - since;
-    static int stage = 0;
-
     switch (state) {
     case State::Booting:
         if (up) {
             startClock();
             serve();
-            const int now = clockSet() ? 2 : 1;
+            const int now = clockSet() ? 2 + min(fetch::loaded(), 1) : 1;
             if (now != stage) uiSetBootProgress(stage = now);
-            // Do not hold the boot screen hostage to a slow time server.
-            if (clockSet() || waited > CONNECT_TIMEOUT) {
+            // The interface only opens once everything it shows is here.
+            if (clockSet() && fetch::loaded() == 2) {
+                Serial.printf("boot: loaded after %u s\n", (unsigned)(waited / 1000));
+                filled = true;
                 enter(State::Run);
                 uiShow(SCR_DASHBOARD);
             }
@@ -311,6 +313,15 @@ void loop() {
         }
         break;
     case State::Run:
+        // Coming from the setup summary or from the offline screen: load first.
+        filled = filled || fetch::loaded() == 2;
+        if (!filled && up && (uiScreen() >= SCR_DASHBOARD || uiScreen() == SCR_OFFLINE)) {
+            uiSetOnline(true);
+            stage = -1;
+            enter(State::Booting);
+            uiShow(SCR_BOOT);
+            break;
+        }
         uiSetOnline(up);
         if (up) {
             startClock();

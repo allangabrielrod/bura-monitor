@@ -270,6 +270,16 @@ static void test_every_screen_fits_the_device_heap() {
     }
 }
 
+static void test_boot_screen_shows_every_loading_step() {
+    for (int stage = 0; stage <= 3; stage++) {
+        uiSetBootProgress(stage);
+        show(SCR_BOOT);
+        lv_obj_t *split = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), 0), 0);
+        lv_obj_t *steps = lv_obj_get_child(lv_obj_get_child(split, -1), 2);
+        TEST_ASSERT_EQUAL_INT(stage + 1, lv_obj_get_child_count(steps));
+    }
+}
+
 static void test_changing_screens_does_not_leak() {
     auto cycle = [] {
         for (int s = 0; s < SCR_COUNT; s++) show((Screen)s);
@@ -366,6 +376,7 @@ int main() {
     RUN_TEST(test_some_category_is_always_selected);
     RUN_TEST(test_long_news_keeps_the_qr_code_whole);
     RUN_TEST(test_every_screen_fits_the_device_heap);
+    RUN_TEST(test_boot_screen_shows_every_loading_step);
     RUN_TEST(test_changing_screens_does_not_leak);
     RUN_TEST(test_top_bar_tabs_navigate);
     RUN_TEST(test_home_headline_cycles_and_opens_the_story_shown);

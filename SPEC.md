@@ -19,7 +19,7 @@ A desk display for stocks, news and weather, set up from a phone and used by tou
 
 ## Later boots
 
-The boot screen shows progress while Wi-Fi connects and the clock syncs over NTP. If Wi-Fi does not connect within 20 seconds, the offline screen offers to retry or to view saved data. The device retries every 30 seconds.
+The boot screen shows progress while Wi-Fi connects, the clock syncs over NTP and the first quotes, weather and news arrive. The interface opens only when all of them are there, also after first-time setup; a failed request is retried every 5 seconds. The boot screen shows the device address, so the city can be corrected from a phone. If Wi-Fi does not connect within 20 seconds, the offline screen offers to retry or to view saved data. The device retries every 30 seconds.
 
 ## Screens
 

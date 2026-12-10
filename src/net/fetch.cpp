@@ -267,20 +267,29 @@ void applyQuote(int s, const Quote &q) {
     for (int i = 0; i < stock.sparkCount; i++) stock.spark[i] *= k;
 }
 
+int missing() {
+    bool quotes = RATES.usd > 0 && RATES.eur > 0;
+    for (int i = 0; i < STOCK_COUNT; i++)
+        if ((settings.stocks >> i) & 1) quotes = quotes && STOCKS[i].valid;
+    return !WEATHER.valid ? 0 : !quotes || !newsCount ? 1 : 2;
+}
+
+uint32_t retry() { return missing() < 2 ? 5000 : RETRY; }
+
 // True if the screens have something new to show.
 bool apply() {
     Job &j = *job;
     switch (j.kind) {
     case RATES_JOB:
         if (j.ok) RATES = {j.usd, j.eur};
-        j.ok ? ratesDue.in(interval()) : ratesDue.in(RETRY);
+        ratesDue.in(j.ok ? interval() : retry());
         return j.ok;
     case QUOTE_JOB:
         if (j.ok) applyQuote(j.stock, j.quote);
-        quoteDue[j.stock].in(j.ok ? interval() : RETRY);
+        quoteDue[j.stock].in(j.ok ? interval() : retry());
         return j.ok;
     case HISTORY_JOB: {
-        historyDue.in(j.ok ? HISTORY_EVERY : RETRY);
+        historyDue.in(j.ok ? HISTORY_EVERY : retry());
         if (!j.ok) return false;
         const float k = j.stock == STOCK_BTC ? RATES.usd : 1;
         HISTORY.stock = j.stock;
@@ -290,11 +299,11 @@ bool apply() {
         return true;
     }
     case WEATHER_JOB:
-        weatherDue.in(j.ok ? WEATHER_EVERY : RETRY);
+        weatherDue.in(j.ok ? WEATHER_EVERY : retry());
         if (j.ok) WEATHER = j.weather;
         return j.ok;
     case NEWS_JOB:
-        newsDue.in(j.ok ? NEWS_EVERY : RETRY);
+        newsDue.in(j.ok ? NEWS_EVERY : retry());
         if (!j.ok || j.lang != lang || j.topics != topics) {
             delete[] j.news;
             return false;
@@ -336,21 +345,21 @@ void request(bool online) {
             return send(HISTORY_JOB);
         }
     }
+    if (weatherDue.now()) {
+        strlcpy(job->city, city, sizeof job->city);
+        return send(WEATHER_JOB);
+    }
     if (ratesDue.now()) return send(RATES_JOB);
     for (int s = 0; s < STOCK_COUNT; s++)
         if (((settings.stocks >> s) & 1) && quoteDue[s].now()) {
             job->stock = s;
             return send(QUOTE_JOB);
         }
-    if (weatherDue.now()) {
-        strlcpy(job->city, city, sizeof job->city);
-        return send(WEATHER_JOB);
-    }
     if (newsDue.now()) {
         job->lang = lang % 3;
         job->topics = topics;
         job->news = new (std::nothrow) News[NEWS_COUNT]();
-        if (!job->news) return newsDue.in(RETRY);
+        if (!job->news) return newsDue.in(retry());
         return send(NEWS_JOB);
     }
 }
@@ -358,6 +367,8 @@ void request(bool online) {
 } // namespace
 
 namespace fetch {
+
+int loaded() { return missing(); }
 
 void begin() {
     job = new Job();

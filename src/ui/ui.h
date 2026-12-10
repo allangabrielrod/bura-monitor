@@ -20,4 +20,4 @@ void uiDataChanged(int what);          // updates the screen if it shows any of 
 bool uiDetail(int *stock, int *period); // true while a stock chart is shown
 void uiSetReconfiguring(bool on);    // setup was reopened on a configured device
 void uiSetPortalStep(int step);      // 0 wifi, 1 stocks, 2 city, 3 preferences
-void uiSetBootProgress(int stage);   // 0 Wi-Fi, 1 clock, 2 quotes
+void uiSetBootProgress(int stage);   // 0 Wi-Fi, 1 clock, 2 weather, 3 quotes and news

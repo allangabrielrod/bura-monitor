@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
     for (int o = 0; o < 2; o++) {
         lv_display_set_resolution(d, o ? 240 : 320, o ? 320 : 240);
         for (int s = 0; s < SCR_COUNT; s++) {
-            uiSetBootProgress(2);
+            uiSetBootProgress(3);
             uiSetPortalStep(1);
             uiSetReconfiguring(s == SCR_SETUP_JOIN);
             uiShow((Screen)s);
