@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/logo.svg" alt="Bura Monitor: a pixel-art burrowing owl blinking on a quote line" width="520">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo-light.svg">
+    <img src="docs/logo.svg" alt="Bura Monitor: a pixel-art burrowing owl blinking on a quote line" width="520">
+  </picture>
 </p>
 
 # Bura Monitor
